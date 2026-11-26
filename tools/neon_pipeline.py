@@ -724,6 +724,20 @@ def write_qa_video(rec, C, status, path, every=1):
 
 
 # ============================================================================ run all
+def pipeline_version():
+    """git commit of the code that produced the results (+ '-modified' if there are uncommitted changes)."""
+    import subprocess
+    here = Path(__file__).resolve().parent
+    try:
+        h = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=here, capture_output=True,
+                           text=True, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", "."], cwd=here,
+                               capture_output=True, text=True).stdout.strip()
+        return h + ("-modified" if dirty else "")
+    except Exception:
+        return "unknown"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rec", required=True)
@@ -800,6 +814,7 @@ def main():
         write_qa_video(rec, C, status, out / "qa_border_gaze.mp4")
 
     summary = {
+        "pipeline_version": pipeline_version(),
         "frames": int(len(C)),
         "detected_pct": round(100 * float((status == "detected").mean()), 1),
         "interpolated_pct": round(100 * float((status == "interpolated").mean()), 1),
