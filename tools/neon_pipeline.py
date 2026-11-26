@@ -8,6 +8,8 @@ No real-time API involved.
     STEP 2  undistort_points()   remove the scene camera's lens distortion
     STEP 3  map_gaze()           per-frame homography -> gaze & fixations in cookie_theft.png pixels
     STEP 4  measure_accuracy()   error at the 5 calibration dots, in degrees
+    STEP 4b fit_gaze_correction() affine correction fitted to the dots (--correct; kept only if it
+                                 lowers the leave-one-dot-out error; raw coords kept as *_raw)
     STEP 5  assign_aois()        which AOI each fixation falls in (+ padding from step 4)
 
 Run everything:
@@ -33,7 +35,8 @@ Outputs in --out:
                          which rule decided it, best YOLO screen confidence
     gaze_mapped.csv      every gaze sample in picture pixels
     fixations_mapped.csv every fixation in picture pixels + on/off picture
-    accuracy.csv         per calibration dot: error in degrees
+    accuracy.csv         per calibration dot: error in degrees (raw, before correction)
+    gaze_correction.json the correction matrix, raw and leave-one-dot-out errors, applied or not
     fixations_aoi.csv    picture-viewing fixations in order -> AOI (one object label, plus all
                          23-CIU labels if given). Calibration/blank fixations are left out here
                          but kept, labelled by phase, in fixations_mapped.csv
@@ -643,6 +646,69 @@ def measure_accuracy(rec, Hs, size, gaze_mapped, settle_s=0.3):
     return acc, float(np.median(ppd)) if ppd else np.nan
 
 
+# ============================================================================ STEP 4b: gaze correction
+def _dot_samples(gaze_mapped, acc, size, settle_s=0.3):
+    """Per calibration dot: mapped gaze samples (picture px) and the dot's true position."""
+    W, H = size
+    out = []
+    for r in acc.itertuples():
+        m = ((gaze_mapped.t_ns >= r.t_start_ns + settle_s * 1e9) & (gaze_mapped.t_ns <= r.t_end_ns)
+             & gaze_mapped.x_img.notna())
+        p = gaze_mapped.loc[m, ["x_img", "y_img"]].to_numpy()
+        if len(p) >= 5:
+            tx, ty = TARGETS[r.target]
+            out.append((r.target, p, np.array([tx * W, ty * H])))
+    return out
+
+
+def _fit(kind, dots):
+    X = np.vstack([p for _, p, _ in dots])
+    Y = np.vstack([np.repeat(t[None], len(p), 0) for _, p, t in dots])
+    if kind == "shift":
+        d = np.median(Y - X, 0)
+        return np.array([[1, 0], [0, 1], d], float)                  # 3x2: [x y 1] @ M
+    M, *_ = np.linalg.lstsq(np.c_[X, np.ones(len(X))], Y, rcond=None)
+    return M
+
+
+def apply_correction(xy, M):
+    xy = np.asarray(xy, float).reshape(-1, 2)
+    return np.c_[xy, np.ones(len(xy))] @ M
+
+
+def fit_gaze_correction(gaze_mapped, acc, size, ppd, kind="affine"):
+    """Fit a correction of mapped gaze (picture px) to the calibration dots, and judge it honestly:
+    each dot's error is measured with a correction fitted on the OTHER dots (leave-one-out).
+    Returns (M or None, report). M is used only if its leave-one-out error beats no correction.
+    Assumes the head stays roughly in place relative to the screen (true when seated)."""
+    rep = {"method": kind, "applied": False}
+    if kind == "none":
+        return None, rep
+    dots = _dot_samples(gaze_mapped, acc, size)
+    need = 3 if kind == "affine" else 2
+    if len(dots) <= need or not np.isfinite(ppd):
+        rep["reason"] = f"only {len(dots)} usable calibration dots"
+        return None, rep
+
+    def err(p, t):
+        return float(np.median(np.hypot(*(p - t).T)) / ppd)
+    raw, loo = {}, {}
+    for i, (name, p, t) in enumerate(dots):
+        raw[name] = err(p, t)
+        loo[name] = err(apply_correction(p, _fit(kind, dots[:i] + dots[i + 1:])), t)
+    M = _fit(kind, dots)
+    rep.update({"raw_error_deg": {k: round(v, 3) for k, v in raw.items()},
+                "loo_error_deg": {k: round(v, 3) for k, v in loo.items()},
+                "raw_median_deg": round(float(np.median(list(raw.values()))), 3),
+                "loo_median_deg": round(float(np.median(list(loo.values()))), 3),
+                "matrix_3x2": np.round(M, 6).tolist()})
+    if np.mean(list(loo.values())) < np.mean(list(raw.values())):
+        rep["applied"] = True
+        return M, rep
+    rep["reason"] = "correction did not reduce leave-one-out error"
+    return None, rep
+
+
 # ============================================================================ STEP 5: AOIs
 def load_masks(folder):
     return {Path(f).stem: cv2.imread(f, cv2.IMREAD_GRAYSCALE) > 127 for f in sorted(glob.glob(f"{folder}/*.png"))}
@@ -777,6 +843,9 @@ def main():
                     help="how to find the picture: border only (default); cascade = YOLO screen box first, "
                          "whole-frame border search as fallback; pooled = border contrast and YOLO evidence "
                          "combined into one score per candidate")
+    ap.add_argument("--correct", choices=["affine", "shift", "none"], default="affine",
+                    help="post-hoc gaze correction fitted to the 5 calibration dots in the recording "
+                         "(default affine; applied only if it lowers the leave-one-dot-out error)")
     ap.add_argument("--yolo", action="store_true", help="old name for --detector cascade")
     ap.add_argument("--yolo-every", type=int, default=1,
                     help="run YOLO every N frames and reuse its boxes in between (faster; default 1)")
@@ -815,8 +884,6 @@ def main():
     print("STEP 4  accuracy at the calibration dots")
     acc, ppd = measure_accuracy(rec, Hs, size, gm)
     fm, gm, span = label_phases(rec["frame_ts"], ink, acc, fm, gm)
-    gm.to_csv(out / "gaze_mapped.csv", index=False)
-    fm.to_csv(out / "fixations_mapped.csv", index=False)
     acc.to_csv(out / "accuracy.csv", index=False)
     if len(acc):
         for r in acc.itertuples():
@@ -824,6 +891,24 @@ def main():
     else:
         print("    no calibration dots found")
     med_err = float(acc.error_deg.median()) if len(acc) else np.nan
+
+    print(f"STEP 4b gaze correction ({a.correct})")
+    M, corr = fit_gaze_correction(gm, acc, size, ppd, a.correct)
+    W_, H_ = size
+    for df in (gm, fm):
+        df["x_img_raw"], df["y_img_raw"] = df["x_img"], df["y_img"]
+        if M is not None:
+            df[["x_img", "y_img"]] = apply_correction(df[["x_img_raw", "y_img_raw"]].to_numpy(), M)
+            df["on_picture"] = (df.x_img >= 0) & (df.x_img < W_) & (df.y_img >= 0) & (df.y_img < H_)
+    if M is not None:
+        print(f"    applied: median error {corr['raw_median_deg']:.2f} deg -> {corr['loo_median_deg']:.2f} deg "
+              f"(leave-one-dot-out)")
+        med_err = corr["loo_median_deg"]          # padding from the honest, corrected error
+    elif a.correct != "none":
+        print(f"    not applied: {corr.get('reason')}")
+    (out / "gaze_correction.json").write_text(json.dumps(corr, indent=2))
+    gm.to_csv(out / "gaze_mapped.csv", index=False)
+    fm.to_csv(out / "fixations_mapped.csv", index=False)
     pad_deg = a.pad_deg if a.pad_deg is not None else (min(med_err, 2.0) if np.isfinite(med_err) else 1.0)
     pad_px = pad_deg * ppd if np.isfinite(ppd) else 0
 
@@ -849,7 +934,9 @@ def main():
         "decided_by": pd.Series(how).value_counts().to_dict(),
         "border_ratio": ratio, "border_ratio_source": ratio_source,
         "picture_px_per_degree": round(ppd, 2) if np.isfinite(ppd) else None,
-        "accuracy_median_deg": round(med_err, 3) if np.isfinite(med_err) else None,
+        "accuracy_median_deg": round(float(acc.error_deg.median()), 3) if len(acc) else None,
+        "gaze_correction": corr["method"] if corr["applied"] else "none",
+        "accuracy_after_correction_loo_deg": corr.get("loo_median_deg") if corr["applied"] else None,
         "aoi_padding_deg": round(pad_deg, 2), "aoi_padding_px": round(float(pad_px), 1),
         "picture_on_ns": span[0], "picture_off_ns": span[1],
         "picture_viewing_s": round((span[1] - span[0]) / 1e9, 2) if span[0] else None,
