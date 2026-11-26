@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cookie Theft – Stimulus Presenter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --border: 24px; }
+  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  body.presenting { cursor: none; }
+
+  /* The black-bordered frame. The inner edge of the border = the image edge = template corners. */
+  #frame { position: absolute; box-sizing: content-box; border: var(--border) solid #000;
+    background: #fff; display: none; }
+  #frame img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+  #frame.blank img { visibility: hidden; }
+
+  /* Calibration target: large red disc (easy for the live checker to detect in the scene camera)
+     with a small black centre to fixate on precisely. */
+  .dot { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%;
+    background: #e00; display: none; }
+  .dot::after { content: ""; position: absolute; left: 17px; top: 17px; width: 10px; height: 10px;
+    border-radius: 50%; background: #000; }
+
+  /* Setup panel */
+  #panel { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: #f4f4f4; z-index: 10; }
+  #card { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 28px 32px;
+    max-width: 640px; width: 90%; box-shadow: 0 4px 24px rgba(0,0,0,.06); }
+  #card h1 { font-size: 20px; margin: 0 0 6px; }
+  #card p { color: #444; line-height: 1.45; margin: 8px 0; font-size: 14px; }
+  #drop { border: 2px dashed #bbb; border-radius: 8px; padding: 22px; text-align: center; margin: 14px 0;
+    color: #555; cursor: pointer; font-size: 14px; }
+  #drop.over { border-color: #333; background: #fafafa; }
+  #drop.ok { border-style: solid; border-color: #2a7; color: #174; }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; margin: 12px 0; font-size: 14px; }
+  .row label { display: flex; align-items: center; gap: 8px; }
+  .row input[type=number] { width: 70px; padding: 4px; }
+  input[type=text] { padding: 4px 6px; width: 120px; }
+  button { font-size: 14px; padding: 8px 16px; border-radius: 6px; border: 1px solid #333;
+    background: #111; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .35; cursor: default; }
+  button.secondary { background: #fff; color: #111; }
+  table.keys { border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  table.keys td { padding: 3px 10px 3px 0; vertical-align: top; color: #333; }
+  kbd { background: #eee; border: 1px solid #ccc; border-bottom-width: 2px; border-radius: 4px;
+    padding: 1px 6px; font-size: 12px; font-family: inherit; }
+
+  #toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: rgba(0,0,0,.75);
+    color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 13px; display: none; z-index: 20; }
+</style>
+</head>
+<body>
+
+<div id="frame"><img id="img" alt=""></div>
+<div class="dot" id="dot"></div>
+<div id="toast"></div>
+
+<div id="panel">
+  <div id="card">
+    <h1>Cookie Theft stimulus presenter</h1>
+    <p>Shows the image full-screen on white with a thick black border, for border-based screen detection in the Neon scene video. Every key press is logged with a UTC timestamp.</p>
+
+    <div id="drop">Drop the Cookie Theft image here, or click to choose a file</div>
+    <input type="file" id="file" accept="image/*" hidden>
+
+    <div class="row">
+      <label>Participant ID <input type="text" id="pid" placeholder="P01"></label>
+      <label>Border (px) <input type="number" id="borderIn" value="24" min="4" max="120"></label>
+      <label>White margin (% of screen) <input type="number" id="marginIn" value="8" min="2" max="30"></label>
+    </div>
+    <div class="row">
+      <label>Calibration dot duration (s) <input type="number" id="calDurIn" value="2" min="0.5" max="10" step="0.5"></label>
+    </div>
+
+    <div class="row">
+      <button id="startBtn" disabled>Go full-screen and start</button>
+      <button id="logBtn" class="secondary">Download log</button>
+    </div>
+
+    <table class="keys">
+      <tr><td><kbd>C</kbd></td><td>Calibration: 5 dots (centre, then the 4 corners, inset 5%), shown one after another inside the empty frame</td></tr>
+      <tr><td><kbd>S</kbd></td><td>Show the picture (logs stimulus onset)</td></tr>
+      <tr><td><kbd>B</kbd></td><td>Blank: border frame only, image hidden. The frame stays detectable.</td></tr>
+      <tr><td><kbd>M</kbd></td><td>Add a manual marker to the log (e.g. "participant started talking")</td></tr>
+      <tr><td><kbd>+</kbd> <kbd>−</kbd></td><td>Border thicker / thinner</td></tr>
+      <tr><td><kbd>]</kbd> <kbd>[</kbd></td><td>Margin larger / smaller</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Toggle full-screen</td></tr>
+      <tr><td><kbd>L</kbd></td><td>Download the event log (CSV)</td></tr>
+      <tr><td><kbd>Esc</kbd> / <kbd>H</kbd></td><td>Back to this panel</td></tr>
+    </table>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const frame = $('frame'), img = $('img'), dot = $('dot'), panel = $('panel');
+  const drop = $('drop'), file = $('file'), startBtn = $('startBtn');
+
+  let imgW = 0, imgH = 0, imgName = '';
+  let border = 24, marginPct = 8;
+  let mode = 'panel';            // panel | stimulus | blank | calibration
+  let calTimer = null;
+  let geom = null;               // current on-screen geometry of the image area
+  const log = [];
+
+  // Calibration targets in normalized image coords (0–1), inset 5% from the corners.
+  const CAL = [
+    ['centre', .5, .5], ['top_left', .05, .05], ['top_right', .95, .05],
+    ['bottom_right', .95, .95], ['bottom_left', .05, .95],
+  ];
+
+  function now() {
+    const ms = Date.now();
+    return { iso: new Date(ms).toISOString(), unix_ms: ms, perf_ms: performance.now().toFixed(3) };
+  }
+  function record(event, detail = {}) {
+    const t = now();
+    log.push({ ...t, participant: $('pid').value.trim(), event, mode,
+      border_px: border, margin_pct: marginPct,
+      img_left: geom ? geom.left.toFixed(1) : '', img_top: geom ? geom.top.toFixed(1) : '',
+      img_w: geom ? geom.w.toFixed(1) : '', img_h: geom ? geom.h.toFixed(1) : '',
+      screen_w: window.innerWidth, screen_h: window.innerHeight, dpr: window.devicePixelRatio,
+      ...detail });
+  }
+
+  function toast(msg) {
+    const el = $('toast'); el.textContent = msg; el.style.display = 'block';
+    clearTimeout(toast._t); toast._t = setTimeout(() => el.style.display = 'none', 1400);
+  }
+
+  // ---- Layout: fit the image (aspect preserved) inside screen minus margin and border.
+  function layout() {
+    if (!imgW) return;
+    const W = window.innerWidth, H = window.innerHeight;
+    const m = Math.round(Math.min(W, H) * marginPct / 100);
+    const availW = W - 2 * (m + border), availH = H - 2 * (m + border);
+    const s = Math.min(availW / imgW, availH / imgH);
+    const w = imgW * s, h = imgH * s;
+    const left = (W - w) / 2, top = (H - h) / 2;     // inner (image) area
+    document.documentElement.style.setProperty('--border', border + 'px');
+    frame.style.left = (left - border) + 'px';
+    frame.style.top = (top - border) + 'px';
+    frame.style.width = w + 'px';
+    frame.style.height = h + 'px';
+    geom = { left, top, w, h };
+  }
+  window.addEventListener('resize', () => { layout(); if (mode !== 'panel') record('resize'); });
+
+  // ---- Image loading
+  function loadFile(f) {
+    if (!f || !f.type.startsWith('image/')) { drop.textContent = 'That is not an image file. Try again.'; return; }
+    const url = URL.createObjectURL(f);
+    const probe = new Image();
+    probe.onload = () => {
+      imgW = probe.naturalWidth; imgH = probe.naturalHeight; imgName = f.name;
+      img.src = url;
+      drop.classList.add('ok');
+      drop.textContent = `Loaded ${f.name} (${imgW} × ${imgH} px). Click to replace.`;
+      startBtn.disabled = false;
+      layout();
+      record('image_loaded', { image_file: imgName, image_px_w: imgW, image_px_h: imgH });
+    };
+    probe.src = url;
+  }
+  drop.onclick = () => file.click();
+  file.onchange = e => loadFile(e.target.files[0]);
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+
+  // ---- Settings inputs
+  $('borderIn').oninput = e => { border = clamp(+e.target.value || 24, 4, 120); layout(); };
+  $('marginIn').oninput = e => { marginPct = clamp(+e.target.value || 8, 2, 30); layout(); };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---- Modes
+  function stopCal() { clearTimeout(calTimer); calTimer = null; dot.style.display = 'none'; }
+
+  function setMode(next) {
+    stopCal();
+    mode = next;
+    const presenting = next !== 'panel';
+    panel.style.display = presenting ? 'none' : 'flex';
+    frame.style.display = presenting ? 'block' : 'none';
+    document.body.classList.toggle('presenting', presenting);
+    frame.classList.toggle('blank', next === 'blank' || next === 'calibration');
+    layout();
+  }
+
+  function showStimulus() { setMode('stimulus'); record('stimulus_on', { image_file: imgName }); }
+  function showBlank()    { setMode('blank');    record('blank_on'); }
+
+  function runCalibration() {
+    setMode('calibration');
+    record('calibration_start');
+    const dur = clamp(+$('calDurIn').value || 2, 0.5, 10) * 1000;
+    let i = 0;
+    const step = () => {
+      if (i >= CAL.length) {
+        dot.style.display = 'none';
+        record('calibration_end');
+        mode = 'blank';
+        return;
+      }
+      const [name, nx, ny] = CAL[i];
+      dot.style.left = (geom.left + nx * geom.w) + 'px';
+      dot.style.top  = (geom.top  + ny * geom.h) + 'px';
+      dot.style.display = 'block';
+      record('calibration_point', { point: name, target_x_norm: nx, target_y_norm: ny,
+        target_x_img_px: (nx * imgW).toFixed(1), target_y_img_px: (ny * imgH).toFixed(1) });
+      i++;
+      calTimer = setTimeout(step, dur);
+    };
+    step();
+  }
+
+  async function enterFullscreen() {
+    try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); }
+    catch (e) { toast('Full-screen was blocked. Use the browser menu (View → Enter Full Screen).'); }
+  }
+  document.addEventListener('fullscreenchange', () => {
+    setTimeout(layout, 50);
+    record(document.fullscreenElement ? 'fullscreen_on' : 'fullscreen_off');
+    if (!document.fullscreenElement && mode !== 'panel') setMode('panel');
+  });
+
+  startBtn.onclick = async () => {
+    record('session_start', { image_file: imgName });
+    await enterFullscreen();
+    showBlank();
+  };
+
+  // ---- Log export
+  function downloadLog() {
+    if (!log.length) { toast('Log is empty'); return; }
+    const cols = [...new Set(log.flatMap(Object.keys))];
+    const esc = v => { v = v === undefined ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const csv = [cols.join(','), ...log.map(r => cols.map(c => esc(r[c])).join(','))].join('\n');
+    const a = document.createElement('a');
+    const pid = $('pid').value.trim() || 'unknown';
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `cookie_theft_log_${pid}_${stamp}.csv`;
+    a.click();
+    toast('Log downloaded');
+  }
+  $('logBtn').onclick = downloadLog;
+
+  // Warn before closing with an unsaved log
+  let lastSavedLen = 0;
+  const origDl = downloadLog;
+  window.addEventListener('beforeunload', e => { if (log.length > lastSavedLen) { e.preventDefault(); e.returnValue = ''; } });
+  $('logBtn').onclick = () => { origDl(); lastSavedLen = log.length; };
+
+  // ---- Keys
+  document.addEventListener('keydown', e => {
+    if (mode === 'panel' && e.target.tagName === 'INPUT') return;
+    const k = e.key;
+    if (mode === 'panel') {
+      if (k === 'l' || k === 'L') { origDl(); lastSavedLen = log.length; }
+      return;
+    }
+    switch (k) {
+      case 's': case 'S': showStimulus(); break;
+      case 'b': case 'B': showBlank(); break;
+      case 'c': case 'C': runCalibration(); break;
+      case 'm': case 'M': record('manual_marker'); toast('Marker logged'); break;
+      case 'f': case 'F': document.fullscreenElement ? document.exitFullscreen() : enterFullscreen(); break;
+      case 'l': case 'L': origDl(); lastSavedLen = log.length; break;
+      case 'h': case 'H': case 'Escape': record('back_to_panel'); setMode('panel'); break;
+      case '+': case '=': border = clamp(border + 2, 4, 120); $('borderIn').value = border; layout(); record('border_change'); toast(`Border ${border}px`); break;
+      case '-': case '_': border = clamp(border - 2, 4, 120); $('borderIn').value = border; layout(); record('border_change'); toast(`Border ${border}px`); break;
+      case ']': marginPct = clamp(marginPct + 1, 2, 30); $('marginIn').value = marginPct; layout(); record('margin_change'); toast(`Margin ${marginPct}%`); break;
+      case '[': marginPct = clamp(marginPct - 1, 2, 30); $('marginIn').value = marginPct; layout(); record('margin_change'); toast(`Margin ${marginPct}%`); break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+})();
+</script>
+</body>
+</html>

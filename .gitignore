@@ -1,0 +1,17 @@
+# environment
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# participant data and outputs - never commit (privacy, size)
+data/
+results/
+validations.csv
+*.mp4
+
+# model weights (downloaded automatically)
+*.pt
+
+# local Claude Code settings
+.claude/settings.local.json

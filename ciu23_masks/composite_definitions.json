@@ -1,0 +1,10 @@
+{
+  "Kitchen": "whole picture",
+  "Boy taking-stealing": "Boy+Jar+Cookie",
+  "Boy or stool falling": "Boy+Stool",
+  "Woman drying-washing plates-dishes": "Woman+Plate+Dishcloth",
+  "Water overflowing-spilling": "Sink+Water",
+  "Action performed by the girl": "Girl+Boy+Cookie",
+  "Woman unconcerned by overflowing": "Woman+Sink+Water",
+  "Woman indifferent to the children": "Woman+Boy+Girl"
+}
