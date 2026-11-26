@@ -20,9 +20,10 @@ Writes to --results:
                        (cached; edit it by hand to fix transcription errors, then re-run)
     speech_gaze.csv    every word + its Neon timestamp, the AOI fixated at word onset, and the
                        AOIs fixated in the lead window before it
-    mentions.csv       only words that name a picture object, with whether that object was
+    mentions.csv       only words that name a picture object (spoken while the picture is shown;
+                       "cookie" in "cookie jar" etc. not counted), with whether that object was
                        looked at in the lead window and the eye-voice span (ms from the start
-                       of the last fixation on it to the word onset)
+                       of the last fixation on it to the word onset; only if <= --max-span-s)
 
 Needs: pip install mlx-whisper (Apple Silicon) or openai-whisper, plus ffmpeg.
 Timing: Whisper word times are good to ~0.1-0.3 s. Audio t=0 is taken as the video's first
@@ -55,6 +56,13 @@ KEYWORDS = {
     "Outside":   ["outside", "garden", "yard", "lawn", "grass", "tree", "trees", "bush", "bushes",
                   "path", "walkway", "driveway"],
 }
+
+
+# Two-word names where the FIRST word only modifies the second ("cookie jar" names the jar,
+# not a cookie). The first word is then not counted as a mention; the second still is.
+COMPOUNDS = {("cookie", "jar"), ("cookies", "jar"), ("biscuit", "jar"), ("biscuit", "tin"),
+             ("dish", "towel"), ("dish", "cloth"), ("dish", "rag"), ("dish", "drying"),
+             ("window", "sill"), ("window", "frame")}
 
 
 def norm(w):
@@ -101,11 +109,16 @@ def audio_offset_s(video):
 
 
 # ============================================================================ alignment
-def align(words, fix, t0_ns, lead_s, keywords):
+def align(words, fix, t0_ns, lead_s, keywords, max_span_s=5.0, picture_span=(None, None)):
+    """picture_span = (on_ns, off_ns): only words spoken while the picture is shown count as mentions.
+    eye_voice_span_ms is given only when the last look at the named object started at most
+    max_span_s before the word (else NaN); ms_since_last_look keeps the raw value."""
     lookup = {w: aoi for aoi, ws in keywords.items() for w in ws}
     fs, fe = fix.start_ns.to_numpy(), fix.end_ns.to_numpy()
+    toks = [norm(x) for x in words.word]
+    p_on, p_off = picture_span
     rows, mentions = [], []
-    for w in words.itertuples():
+    for k, w in enumerate(words.itertuples()):
         on = t0_ns + int(round(w.start_s * 1e9))
         win0 = on - int(lead_s * 1e9)
         at = fix[(fs <= on) & (fe > on)]
@@ -114,8 +127,13 @@ def align(words, fix, t0_ns, lead_s, keywords):
         for f in inwin.itertuples():
             ms = (min(f.end_ns, on) - max(f.start_ns, win0)) / 1e6
             dwell[f.aoi] = dwell.get(f.aoi, 0) + ms
-        tok = norm(w.word)
+        tok = toks[k]
         named = lookup.get(tok, "")
+        nxt = toks[k + 1] if k + 1 < len(toks) else ""
+        if named and (tok, nxt) in COMPOUNDS:          # modifier of a compound ("cookie" in "cookie jar")
+            named = ""
+        if named and p_on and not (p_on <= on <= p_off):   # instructions / chat outside the picture
+            named = ""
         rows.append({"word": w.word, "token": tok, "start_s": w.start_s, "end_s": w.end_s,
                      "onset_ns": on, "named_aoi": named,
                      "aoi_at_onset": at.aoi.iloc[0] if len(at) else "",
@@ -125,12 +143,14 @@ def align(words, fix, t0_ns, lead_s, keywords):
         if named:
             on_it = fix[(fix.aoi == named) & (fs <= on)]
             last = on_it.iloc[-1] if len(on_it) else None
+            since = (on - last.start_ns) / 1e6 if last is not None else np.nan
             mentions.append({
                 "word": w.word, "named_aoi": named, "start_s": w.start_s, "onset_ns": on,
                 "looked_in_window": named in dwell,
                 "dwell_in_window_ms": round(dwell.get(named, 0), 0),
                 "looking_at_onset": len(at) > 0 and at.aoi.iloc[0] == named,
-                "eye_voice_span_ms": round((on - last.start_ns) / 1e6, 0) if last is not None else np.nan,
+                "eye_voice_span_ms": round(since, 0) if since <= max_span_s * 1000 else np.nan,
+                "ms_since_last_look": round(since, 0),
                 "last_fixation_order": int(last.order) if last is not None else np.nan,
                 "ever_looked_before": last is not None,
             })
@@ -143,6 +163,9 @@ def main():
     ap.add_argument("--results", required=True)
     ap.add_argument("--transcript", help="use this words.csv (word,start_s,end_s) instead of Whisper")
     ap.add_argument("--lead-s", type=float, default=1.0)
+    ap.add_argument("--max-span-s", type=float, default=5.0,
+                    help="eye-voice span only if the last look at the object began at most this long "
+                         "before the word (default 5 s)")
     ap.add_argument("--language", default=None)
     ap.add_argument("--model", default="whisper-large-v3-turbo")
     ap.add_argument("--keywords", help="JSON file {AOI: [words]} replacing the built-in lists")
@@ -176,10 +199,9 @@ def main():
 
     keywords = json.loads(Path(a.keywords).read_text()) if a.keywords else KEYWORDS
     fix = pd.read_csv(res / "fixations_aoi.csv").sort_values("start_ns").reset_index(drop=True)
-    sg, mn = align(words, fix, t0_ns, a.lead_s, keywords)
-
     summ = json.loads((res / "summary.json").read_text()) if (res / "summary.json").exists() else {}
     p_on, p_off = summ.get("picture_on_ns"), summ.get("picture_off_ns")
+    sg, mn = align(words, fix, t0_ns, a.lead_s, keywords, a.max_span_s, (p_on, p_off))
     if p_on and p_off:
         sg.insert(5, "during_picture", (sg.onset_ns >= p_on) & (sg.onset_ns <= p_off))
     sg.to_csv(res / "speech_gaze.csv", index=False)
