@@ -648,9 +648,28 @@ def load_masks(folder):
     return {Path(f).stem: cv2.imread(f, cv2.IMREAD_GRAYSCALE) > 127 for f in sorted(glob.glob(f"{folder}/*.png"))}
 
 
-def assign_aois(fix, masks15, pad_px, masks23=None):
+def ciu_membership(masks23_folder, objects):
+    """{object AOI: [23-CIU names that contain it]} from composite_definitions.json
+    (e.g. Boy -> Boy, Boy taking-stealing, Boy or stool falling, ...). 'whole picture' CIUs
+    (Kitchen) are left out here: they come from the mask hit test."""
+    p = Path(masks23_folder) / "composite_definitions.json"
+    comp = json.loads(p.read_text()) if p.exists() else {}
+    member = {o: [o] for o in objects}
+    for ciu, parts in comp.items():
+        if "+" not in parts:
+            continue
+        for o in (s.strip() for s in parts.split("+")):
+            if o in member:
+                member[o].append(ciu)
+    return member
+
+
+def assign_aois(fix, masks15, pad_px, masks23=None, ciu_members=None):
     """STEP 5 - one object AOI per fixation (smallest AOI wins on overlap; within pad_px of an
-    AOI also counts), plus every 23-CIU label it falls in if masks23 is given."""
+    AOI also counts), plus every 23-CIU label it falls in if masks23 is given.
+    23-CIU labels = CIUs whose mask contains the fixation, plus every CIU that contains the
+    assigned object (ciu_members), so a fixation given an object through the padding gets
+    the same CIUs as one landing on the object itself."""
     names = sorted(masks15, key=lambda n: masks15[n].sum())          # smallest first
     H, W = next(iter(masks15.values())).shape
     pad = int(round(pad_px)) if np.isfinite(pad_px) else 0
@@ -671,11 +690,17 @@ def assign_aois(fix, masks15, pad_px, masks23=None):
     out["aoi"] = labels
     out["dist_to_aoi_px"] = dists
     if masks23:
-        def multi(x, y):
+        members = {o: [n for n in v if n in masks23] for o, v in (ciu_members or {}).items()}
+
+        def multi(x, y, obj):
             if not (np.isfinite(x) and 0 <= x < W and 0 <= y < H):
                 return ""
-            return ";".join(n for n, m in masks23.items() if m[int(y), int(x)])
-        out["ciu23"] = [multi(x, y) for x, y in fix[["x_img", "y_img"]].to_numpy()]
+            got = {n for n, m in masks23.items() if m[int(y), int(x)]} | set(members.get(obj, []))
+            return ";".join(n for n in masks23 if n in got)          # stable (alphabetical) order
+        out["ciu23"] = [multi(x, y, o) for (x, y), o in zip(fix[["x_img", "y_img"]].to_numpy(), labels)]
+        out["ciu23_by_padding"] = [";".join(n for n in members.get(o, []) if not masks23[n][int(y), int(x)])
+                                   if np.isfinite(x) and 0 <= x < W and 0 <= y < H else ""
+                                   for (x, y), o in zip(fix[["x_img", "y_img"]].to_numpy(), labels)]
     return out
 
 
@@ -806,7 +831,8 @@ def main():
     m15 = load_masks(tpl / "masks")
     m23 = load_masks(a.masks23) if a.masks23 else None
     pic = fm[fm.phase == "picture"].reset_index(drop=True)
-    fa = assign_aois(pic, m15, pad_px, m23)
+    members = ciu_membership(a.masks23, m15) if a.masks23 else None
+    fa = assign_aois(pic, m15, pad_px, m23, members)
     fa.insert(0, "order", np.arange(1, len(fa) + 1))
     fa.to_csv(out / "fixations_aoi.csv", index=False)
     draw_fixations(template_png, m15, pic, out / "fixations_on_template.png")
