@@ -19,5 +19,6 @@ if python -c "import mlx_whisper" 2>/dev/null || python -c "import whisper" 2>/d
 else
   echo "(Speech step skipped: Whisper not installed - run 'bash setup.sh --extras' to enable it.)"
 fi
+python tools/features.py --results "results/$NAME"
 open "results/$NAME"
 echo; read -n 1 -s -r -p "Done. Press any key to close."

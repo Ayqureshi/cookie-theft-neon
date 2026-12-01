@@ -22,6 +22,10 @@ picture and assigned to content-information-unit (CIU) areas of interest.
 - `tools/align_speech.py` – after the pipeline: Whisper word timestamps on Neon's clock → per word, AOIs fixated
   at onset and in a lead window (default 1 s); `mentions.csv` = words naming an object + eye-voice span.
   Transcript cached in `results/<PID>/words.csv` (hand-correct it, then re-run).
+- `tools/features.py` – last step: Ng et al. (2021) spatio-semantic graph features from the gaze order AND
+  the speech order (15 object AOIs at template centroids), Barral et al. (2020)-style AOI features,
+  transition matrix, duration-weighted heatmap (1° sigma). One row per participant in `features.csv`;
+  figures `graphs.png`, `heatmap.png`.
 - `tools/make_synthetic_recording.py` – synthetic Neon export with ground truth (for testing).
 - `tools/make_aoi_masks.py` – turns per-CIU layer PNGs into masks/polygons/centroids.
 - `aoi_template/` – FROZEN AOI template: `cookie_theft.png` (850×612), `masks/` (15 object CIUs),
@@ -40,6 +44,7 @@ python tools/neon_validation_gui.py
 python tools/neon_pipeline.py --rec data/P01 --log data/P01/cookie_theft_log_P01_*.csv \
        --template aoi_template --masks23 ciu23_masks --out results/P01 --qa-video
 python tools/align_speech.py --rec data/P01 --results results/P01   # needs setup.sh --extras
+python tools/features.py --results results/P01
 ```
 
 ## Session protocol (stimulus computer keys)
