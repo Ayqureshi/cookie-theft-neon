@@ -27,7 +27,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-DOT_NAMES = ["centre", "top_left", "top_right", "bottom_right", "bottom_left"]  # presenter order
+DOT_NAMES = ["centre", "top_left", "top_right", "bottom_right", "bottom_left"]  # presenter order (key C)
+VAL_NAMES = ["v_top_left", "v_top_right", "v_bottom_right", "v_bottom_left", "v_bottom_centre"]  # key V
+# normalised positions on the picture (same as the presenter and tools/neon_pipeline.py)
+CAL_POS = {"centre": (.5, .5), "top_left": (.05, .05), "top_right": (.95, .05),
+           "bottom_right": (.95, .95), "bottom_left": (.05, .95)}
+VAL_POS = {"v_top_left": (.25, .25), "v_top_right": (.75, .25), "v_bottom_right": (.75, .75),
+           "v_bottom_left": (.25, .75), "v_bottom_centre": (.5, .9)}
 
 
 # --------------------------------------------------------------------------- geometry
@@ -54,6 +60,38 @@ class AngleCalc:
         dx = np.degrees(np.arctan2(g[0], g[2]) - np.arctan2(d[0], d[2]))
         dy = np.degrees(np.arctan2(g[1], g[2]) - np.arctan2(d[1], d[2]))
         return float(dx), float(dy)
+
+    def angles_deg(self, p):
+        """Direction of a scene pixel as (horizontal, vertical) angle in degrees."""
+        r = self.rays([p])[0]
+        return float(np.degrees(np.arctan2(r[0], r[2]))), float(np.degrees(np.arctan2(r[1], r[2])))
+
+
+# --------------------------------------------------------------------------- live gaze correction
+def fit_correction(rows):
+    """Affine correction in angle space (gaze angle -> dot angle) from the calibration rows'
+    sample pairs. Returns a 3x2 matrix M ([ax ay 1] @ M = corrected angle) or None."""
+    G = [p for r in rows for p in r.get("pairs", [])]
+    if len({r["dot"] for r in rows if r.get("pairs")}) < 4 or len(G) < 20:
+        return None
+    G = np.array(G, float)                       # columns: gaze ax, ay, dot ax, ay
+    M, *_ = np.linalg.lstsq(np.c_[G[:, :2], np.ones(len(G))], G[:, 2:], rcond=None)
+    return M
+
+
+def corrected_rows(rows, M):
+    """Copy of the summary rows with error/offsets recomputed after applying M."""
+    out = []
+    for r in rows:
+        P = np.array(r.get("pairs", []), float).reshape(-1, 4)
+        if M is None or not len(P):
+            out.append(r); continue
+        g = np.c_[P[:, :2], np.ones(len(P))] @ M
+        o = g - P[:, 2:]
+        e = np.hypot(o[:, 0], o[:, 1])
+        out.append({**r, "median_deg": float(np.median(e)), "dx_deg": float(np.median(o[:, 0])),
+                    "dy_deg": float(np.median(o[:, 1])), "offsets": o})
+    return out
 
 
 # --------------------------------------------------------------------------- red-dot detection
@@ -82,8 +120,9 @@ def find_red_dot(bgr, min_area=12, max_area_frac=0.01):
 class DotTracker:
     """Splits the stream into separate dots and collects the error for each."""
 
-    def __init__(self, settle_s=0.3, jump_px=60, gone_s=0.6):
+    def __init__(self, settle_s=0.3, jump_px=60, gone_s=0.6, names=None):
         self.settle_s, self.jump_px, self.gone_s = settle_s, jump_px, gone_s
+        self.names = names or DOT_NAMES
         self.reset()
 
     def reset(self):
@@ -94,8 +133,9 @@ class DotTracker:
         self.last_seen = None
         self.finished = False
 
-    def update(self, t, dot_pos, err, offset=None):
-        """Feed one frame. Returns True if this frame's error was counted."""
+    def update(self, t, dot_pos, err, offset=None, pair=None):
+        """Feed one frame. Returns True if this frame's error was counted.
+        pair = (gaze ax, ay, dot ax, ay) in degrees, kept for fitting a correction."""
         if dot_pos is None:
             if self.cur is not None and self.last_seen is not None and t - self.last_seen > self.gone_s:
                 self._close()
@@ -109,8 +149,8 @@ class DotTracker:
         if new_dot:
             self._close()
             idx = len(self.dots)
-            self.cur = {"name": DOT_NAMES[idx] if idx < len(DOT_NAMES) else f"dot_{idx + 1}",
-                        "errors": [], "offsets": []}
+            self.cur = {"name": self.names[idx] if idx < len(self.names) else f"dot_{idx + 1}",
+                        "errors": [], "offsets": [], "pairs": []}
             self.start_t = t
             self.finished = False
         self.last_pos, self.last_seen = dot_pos, t
@@ -119,6 +159,8 @@ class DotTracker:
             self.cur["errors"].append(err)
             if offset is not None:
                 self.cur["offsets"].append(offset)
+            if pair is not None:
+                self.cur["pairs"].append(pair)
             return True
         return False
 
@@ -136,7 +178,7 @@ class DotTracker:
                          "median_deg": float(np.median(e)) if len(e) else np.nan,
                          "dx_deg": float(np.median(o[:, 0])) if len(o) else np.nan,
                          "dy_deg": float(np.median(o[:, 1])) if len(o) else np.nan,
-                         "offsets": o})
+                         "offsets": o, "pairs": list(d.get("pairs", []))})
         return rows
 
 
@@ -184,22 +226,26 @@ class DemoSource:
 
     W, H = 1600, 1200
 
-    def __init__(self, offset_deg=(1.0, -0.6), noise_px=4, bad_corner="bottom_right", end_after=13.0):
+    def __init__(self, offset_deg=(-0.8, 0.4), grad_deg=1.6, noise_px=4, end_after=13.0):
         f = 760.0
         self.K = np.array([[f, 0, self.W / 2], [0, f, self.H / 2], [0, 0, 1]])
         self.D = np.array([-0.13, 0.11, 0, 0, 0.0, 0, 0, 0])
         self.angle = AngleCalc(self.K, self.D)
         self.t0 = time.time()
+        # like P01: gaze reads left and low, increasingly low towards the bottom of the picture
         self.offset_px = np.array(offset_deg) * f * np.pi / 180
-        self.noise_px, self.bad = noise_px, bad_corner
-        cx, cy, dx, dy = 800, 600, 230, 160
-        self.pos = {"centre": (cx, cy), "top_left": (cx - dx, cy - dy), "top_right": (cx + dx, cy - dy),
-                    "bottom_right": (cx + dx, cy + dy), "bottom_left": (cx - dx, cy + dy)}
+        self.grad_px = grad_deg * f * np.pi / 180
+        self.noise_px = noise_px
+        self.kind = "calibration"
         self.rng = np.random.default_rng(0)
         self.end_after = end_after
 
-    def restart(self):
+    def _pos(self, nx, ny):                         # picture spans 511 x 356 px in the demo scene
+        return 800 + (nx - .5) * 511, 600 + (ny - .5) * 356
+
+    def restart(self, kind="calibration"):
         self.t0 = time.time()
+        self.kind = kind
 
     def read(self):
         t = time.time() - self.t0
@@ -209,12 +255,14 @@ class DemoSource:
         phase = t - 1.0                                              # 1 s blank, then 2 s per dot
         gaze = np.array([800.0, 600.0])
         if 0 <= phase < 10:
-            name = DOT_NAMES[int(phase // 2)]
-            p = np.array(self.pos[name], float)
+            names, pos = (VAL_NAMES, VAL_POS) if self.kind == "validation" else (DOT_NAMES, CAL_POS)
+            name = names[int(phase // 2)]
+            nx, ny = pos[name]
+            p = np.array(self._pos(nx, ny), float)
             cv2.circle(img, tuple(int(v) for v in p), 9, (0, 0, 220), -1)
             cv2.circle(img, tuple(int(v) for v in p), 2, (0, 0, 0), -1)
             since = phase % 2
-            target = p + self.offset_px * (2.6 if name == self.bad else 1)
+            target = p + self.offset_px + np.array([0, self.grad_px * (ny - .5)])
             gaze = target if since > 0.2 else gaze + (target - gaze) * since / 0.2
         gaze = gaze + self.rng.normal(0, self.noise_px, 2)
         if self.end_after is not None and t > self.end_after:

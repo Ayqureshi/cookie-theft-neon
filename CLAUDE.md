@@ -16,7 +16,9 @@ picture and assigned to content-information-unit (CIU) areas of interest.
 - `tools/live_accuracy_check.py` – core of the live check (also a CLI); imported by the GUI.
 - `tools/neon_pipeline.py` – offline processing of an exported recording:
   1 border corners per frame → 2 undistort → 3 per-frame homography, gaze/fixations to picture px →
-  4 accuracy at the calibration dots (deg) → 5 AOI assignment (smallest AOI wins, padding = accuracy).
+  4 raw error at the calibration (C) and validation (V) dots → 4b affine gaze correction fitted on C,
+  scored on V (applied only if it helps) → 5 AOI assignment (smallest AOI wins; padding = accuracy of
+  the gaze as used; 23-CIU labels also include every CIU containing the assigned object).
 - `tools/align_speech.py` – after the pipeline: Whisper word timestamps on Neon's clock → per word, AOIs fixated
   at onset and in a lead window (default 1 s); `mentions.csv` = words naming an object + eye-voice span.
   Transcript cached in `results/<PID>/words.csv` (hand-correct it, then re-run).
@@ -39,6 +41,13 @@ python tools/neon_pipeline.py --rec data/P01 --log data/P01/cookie_theft_log_P01
        --template aoi_template --masks23 ciu23_masks --out results/P01 --qa-video
 python tools/align_speech.py --rec data/P01 --results results/P01   # needs setup.sh --extras
 ```
+
+## Session protocol (stimulus computer keys)
+Start recording in the Companion app → **C** (5 calibration dots) → **V** (5 validation dots) →
+**S** (picture, description) → **V** again (slippage check) → stop recording → **L** (save log).
+Live GUI: Calibrate, then Validate; the rating is the validation error after correction.
+Dot positions (normalised on the picture) must match in the presenter, `live_accuracy_check.py`
+(CAL_POS / VAL_POS) and `neon_pipeline.py` (CAL_TARGETS / VAL_TARGETS).
 
 ## Notes
 - Validation = measuring accuracy; Neon has no calibration routine (only offset correction in the Companion app).

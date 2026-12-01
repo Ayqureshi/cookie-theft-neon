@@ -1,8 +1,10 @@
 """Build a synthetic Neon export (with ground truth) to test neon_pipeline.py.
 
-The presenter screen (blank frame -> 5 calibration dots -> picture) is placed in 3D, viewed
-by a moving head-mounted wide-angle camera with lens distortion. Gaze is generated on known
-picture points (+ noise + a constant offset) and written in Neon's export format.
+The presenter screen (blank frame -> 5 calibration dots (C) -> 5 validation dots (V) -> picture
+-> 5 validation dots again) is placed in 3D, viewed by a moving head-mounted wide-angle camera
+with lens distortion. Gaze is generated on known picture points (+ noise + a constant offset
++ a vertical error that grows towards the bottom, as seen on real Neon data) and written in
+Neon's export format.
 """
 import json, sys
 from pathlib import Path
@@ -10,7 +12,8 @@ import cv2, numpy as np, pandas as pd
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "synthetic_export")
 TPL = Path(sys.argv[2] if len(sys.argv) > 2 else "aoi_template")
-OFFSET_DEG = (0.6, 0.0)          # constant gaze offset (what step 4 should report)
+OFFSET_DEG = (0.6, 0.0)          # constant gaze offset
+GRAD_DEG = 0.8                   # extra vertical error from top (-0.4) to bottom (+0.4) of the picture
 NOISE_DEG = 0.25
 OUT.mkdir(parents=True, exist_ok=True)
 rng = np.random.default_rng(7)
@@ -81,26 +84,35 @@ def img_to_canvas(px, py):                   # picture px -> laptop-canvas px
 # ---------------- timeline
 FPS, GHZ = 30, 200
 T_BLANK, T_DOT, T_GAP = 1.0, 2.0, 1.0
-dots = ["centre", "top_left", "top_right", "bottom_right", "bottom_left"]
-TPOS = {"centre": (.5, .5), "top_left": (.05, .05), "top_right": (.95, .05), "bottom_right": (.95, .95), "bottom_left": (.05, .95)}
+# same positions as the presenter (C = calibration, V = validation)
+CAL = [(.5, .5), (.05, .05), (.95, .05), (.95, .95), (.05, .95)]
+VAL = [(.25, .25), (.75, .25), (.75, .75), (.25, .75), (.5, .9)]
 cents = pd.read_csv(TPL / "centroids.csv")
 seq = cents.sample(len(cents), random_state=3)
-t_pic0 = T_BLANK + 5 * T_DOT + T_GAP
 segments = []                                 # (t0, t1, mode, dot, target_img_xy)
 segments.append((0, T_BLANK, "blank", None, None))
-for k, d in enumerate(dots):
-    t0 = T_BLANK + k * T_DOT
-    segments.append((t0, t0 + T_DOT, "dot", TPOS[d], (TPOS[d][0] * PW, TPOS[d][1] * PH)))
-segments.append((t_pic0 - T_GAP, t_pic0, "blank", None, None))
-t = t_pic0
+
+
+def add_dots(t0, pts):
+    for k, d in enumerate(pts):
+        segments.append((t0 + k * T_DOT, t0 + (k + 1) * T_DOT, "dot", d, (d[0] * PW, d[1] * PH)))
+    segments.append((t0 + len(pts) * T_DOT, t0 + len(pts) * T_DOT + T_GAP, "blank", None, None))
+    return t0 + len(pts) * T_DOT + T_GAP
+
+
+t = add_dots(T_BLANK, CAL)
+t = add_dots(t, VAL)
+t_pic0 = t
 fix_targets = []
 for r in seq.itertuples():
     dur = rng.uniform(0.35, 0.9)
     jitter = rng.normal(0, 8, 2)
     fix_targets.append((t, t + dur, (r.x + jitter[0], r.y + jitter[1]), r.ciu))
     t += dur
-T_END = t + 0.5
-segments.append((t_pic0, T_END, "picture", None, None))
+t_pic1 = t + 0.5
+segments.append((t_pic0, t_pic1, "picture", None, None))
+segments.append((t_pic1, t_pic1 + T_GAP, "blank", None, None))
+T_END = add_dots(t_pic1 + T_GAP, VAL)        # validation again at the end
 
 T0_NS = 1_700_000_000_000_000_000
 frame_t = np.arange(0, T_END, 1 / FPS)
@@ -167,7 +179,8 @@ for tt in gaze_t:
     ray = R @ P[0] + tvec
     ray /= np.linalg.norm(ray)
     az, el = np.arctan2(ray[0], ray[2]), np.arctan2(ray[1], np.hypot(ray[0], ray[2]))
-    az += off[0] + np.radians(rng.normal(0, NOISE_DEG)); el += off[1] + np.radians(rng.normal(0, NOISE_DEG))
+    grad = np.radians(GRAD_DEG * (p_img[1] / PH - 0.5))
+    az += off[0] + np.radians(rng.normal(0, NOISE_DEG)); el += off[1] + grad + np.radians(rng.normal(0, NOISE_DEG))
     d = np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])
     g, _ = cv2.projectPoints(d.reshape(1, 1, 3), np.zeros(3), np.zeros(3), K, D)
     gx, gy = g.ravel()

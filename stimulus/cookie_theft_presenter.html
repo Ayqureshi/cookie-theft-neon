@@ -80,7 +80,8 @@
     </div>
 
     <table class="keys">
-      <tr><td><kbd>C</kbd></td><td>Calibration: 5 dots (centre, then the 4 corners, inset 5%), shown one after another inside the empty frame</td></tr>
+      <tr><td><kbd>C</kbd></td><td>Calibration: 5 dots (centre, then the 4 corners, inset 5%), shown one after another inside the empty frame. Used to fit the gaze correction.</td></tr>
+      <tr><td><kbd>V</kbd></td><td>Validation: 5 dots at different places (halfway to each corner, then bottom centre). Measures accuracy after the correction. Run after C, and again at the end.</td></tr>
       <tr><td><kbd>S</kbd></td><td>Show the picture (logs stimulus onset)</td></tr>
       <tr><td><kbd>B</kbd></td><td>Blank: border frame only, image hidden. The frame stays detectable.</td></tr>
       <tr><td><kbd>M</kbd></td><td>Add a manual marker to the log (e.g. "participant started talking")</td></tr>
@@ -110,6 +111,12 @@
   const CAL = [
     ['centre', .5, .5], ['top_left', .05, .05], ['top_right', .95, .05],
     ['bottom_right', .95, .95], ['bottom_left', .05, .95],
+  ];
+  // Validation targets: different places from the calibration ones (the analysis tells the two
+  // sets apart by position). Keep in sync with VAL_TARGETS in tools/neon_pipeline.py.
+  const VAL = [
+    ['v_top_left', .25, .25], ['v_top_right', .75, .25], ['v_bottom_right', .75, .75],
+    ['v_bottom_left', .25, .75], ['v_bottom_centre', .5, .9],
   ];
 
   function now() {
@@ -193,23 +200,25 @@
   function showStimulus() { setMode('stimulus'); record('stimulus_on', { image_file: imgName }); }
   function showBlank()    { setMode('blank');    record('blank_on'); }
 
-  function runCalibration() {
+  // kind = 'calibration' (key C) or 'validation' (key V)
+  function runDots(kind) {
+    const seq = kind === 'validation' ? VAL : CAL;
     setMode('calibration');
-    record('calibration_start');
+    record(kind + '_start');
     const dur = clamp(+$('calDurIn').value || 2, 0.5, 10) * 1000;
     let i = 0;
     const step = () => {
-      if (i >= CAL.length) {
+      if (i >= seq.length) {
         dot.style.display = 'none';
-        record('calibration_end');
+        record(kind + '_end');
         mode = 'blank';
         return;
       }
-      const [name, nx, ny] = CAL[i];
+      const [name, nx, ny] = seq[i];
       dot.style.left = (geom.left + nx * geom.w) + 'px';
       dot.style.top  = (geom.top  + ny * geom.h) + 'px';
       dot.style.display = 'block';
-      record('calibration_point', { point: name, target_x_norm: nx, target_y_norm: ny,
+      record(kind + '_point', { point: name, target_x_norm: nx, target_y_norm: ny,
         target_x_img_px: (nx * imgW).toFixed(1), target_y_img_px: (ny * imgH).toFixed(1) });
       i++;
       calTimer = setTimeout(step, dur);
@@ -266,7 +275,8 @@
     switch (k) {
       case 's': case 'S': showStimulus(); break;
       case 'b': case 'B': showBlank(); break;
-      case 'c': case 'C': runCalibration(); break;
+      case 'c': case 'C': runDots('calibration'); break;
+      case 'v': case 'V': runDots('validation'); break;
       case 'm': case 'M': record('manual_marker'); toast('Marker logged'); break;
       case 'f': case 'F': document.fullscreenElement ? document.exitFullscreen() : enterFullscreen(); break;
       case 'l': case 'L': origDl(); lastSavedLen = log.length; break;

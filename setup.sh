@@ -114,10 +114,14 @@ python - <<'EOF'
 import json
 s = json.load(open("results/_SELFTEST/summary.json"))
 assert s["detected_pct"] > 95, s
-assert 0.4 < s["accuracy_median_deg"] < 0.9, s       # synthetic data has a 0.6° offset built in
+assert 0.4 < s["accuracy_median_deg"] < 0.9, s       # synthetic data: 0.6° offset + 0.8° vertical gradient
+assert s["gaze_correction"] == "affine" and s["accuracy_source"] == "validation_corrected", s
+assert s["accuracy_deg"] < 0.45, s                    # correction fitted on C dots, checked on V dots
+assert abs(s["drift_deg"]) < 0.2, s                   # no slippage built in
 assert s["fixations_by_phase"].get("picture") == 15, s
-print(f"   OK - border found in {s['detected_pct']}% of frames, accuracy {s['accuracy_median_deg']}° "
-      f"(expected ~0.6), {s['picture_fixations']} picture fixations assigned to AOIs")
+print(f"   OK - border found in {s['detected_pct']}% of frames, raw error {s['accuracy_median_deg']}°, "
+      f"after correction {s['accuracy_deg']}° on the validation dots, "
+      f"{s['picture_fixations']} picture fixations assigned to AOIs")
 EOF
 rm -f results_selftest.log
 
