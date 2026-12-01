@@ -15,3 +15,8 @@ validations.csv
 
 # local Claude Code settings
 .claude/settings.local.json
+
+# the Cookie Theft picture is copyrighted (BDAE): bring your own licensed copy (see README)
+stimulus/cookie_theft.png
+aoi_template/cookie_theft.png
+aoi_template/preview.png

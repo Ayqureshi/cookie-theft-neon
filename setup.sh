@@ -107,6 +107,16 @@ assert len(rows) == 5, rows
 print("   OK - 5 targets measured:", ", ".join(f"{r['dot']} {r['median_deg']:.1f}°" for r in rows))
 EOF
 
+if [[ ! -f aoi_template/cookie_theft.png ]]; then
+  say "Cookie Theft picture missing"
+  cat <<MSG
+  The picture is not included in this repository (it is copyrighted as part of the Boston
+  Diagnostic Aphasia Examination). Put your own licensed copy, resized to 850 x 612 px, at
+      aoi_template/cookie_theft.png   and   stimulus/cookie_theft.png
+  then run setup.sh again. Installation itself is complete; only the self-test was skipped.
+MSG
+  exit 0
+fi
 say "Self-test 2/2: processing pipeline on a synthetic recording (~1 min)"
 python tools/make_synthetic_recording.py data/_SELFTEST aoi_template
 python tools/neon_pipeline.py --rec data/_SELFTEST --log data/_SELFTEST/presenter_log.csv \
