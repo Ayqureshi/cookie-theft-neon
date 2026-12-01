@@ -6,6 +6,8 @@ picture, assigned to areas of interest (AOIs) and content information units (CIU
 said, and summarised as **spatio-semantic graphs** (Ng et al., 2021) built both from the order in which
 things were *looked at* and the order in which they were *named*.
 
+**New here? Start with the simple step-by-step [GUIDE.md](GUIDE.md).**
+
 > **The Cookie Theft picture is not included.** It is part of the Boston Diagnostic Aphasia Examination and
 > is copyrighted. Place your own licensed copy, resized to **850 × 612 px**, at
 > `aoi_template/cookie_theft.png` and `stimulus/cookie_theft.png`. The AOI outlines in `aoi_template/masks/`
