@@ -83,7 +83,21 @@ python tools/features.py --results "results/$NAME"
 open "results/$NAME"
 echo; read -n 1 -s -r -p "Done. Press any key to close."
 EOF
-chmod +x "Start validation.command" "Process participant.command" setup.sh
+cat > "Demo pipeline.command" <<'EOF'
+#!/usr/bin/env bash
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT"
+source .venv/bin/activate
+REC=$(osascript -e 'POSIX path of (choose folder with prompt "Choose a processed participant folder in data/ (e.g. data/P01):" default location POSIX file "'"$ROOT"'/data")') || exit 0
+REC="${REC%/}"
+NAME="$(basename "$REC")"
+if [[ ! -f "results/$NAME/summary.json" ]]; then
+  osascript -e 'display alert "Not processed yet" message "Run Process participant.command on this folder first."'
+  exit 1
+fi
+python tools/pipeline_demo.py --rec "$REC" --results "results/$NAME"
+EOF
+chmod +x "Start validation.command" "Process participant.command" "Demo pipeline.command" setup.sh
 # downloaded files are quarantined by macOS; clear it so the launchers open
 command -v xattr >/dev/null 2>&1 && xattr -dr com.apple.quarantine "$ROOT" 2>/dev/null || true
 

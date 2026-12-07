@@ -69,6 +69,7 @@ Seat the participant, put the glasses on, then:
 | `Start validation.command` | Opens the live validation window (step B6) |
 | `Process participant.command` | Processes one participant folder from start to finish (step D5) |
 | `setup.sh` | Installs everything and tests it (step A2). Run again if something breaks |
+| `Demo pipeline.command` | Opens the step-through demo of a processed participant (see Part 5) |
 
 ### The stimulus
 | File | What it does |
@@ -96,6 +97,7 @@ They run in this order. `Process participant.command` runs 3, 4 and 5 for you.
 | 3 | `neon_pipeline.py` | **The main one.** Finds the picture in every video frame, works out where on the picture the person was looking, corrects the glasses' error using the dots, and labels every fixation with the object it landed on |
 | 4 | `align_speech.py` | Transcribes what the person said (Whisper) and links each word to where they were looking at that moment |
 | 5 | `features.py` | Makes the graphs, the heatmap and the summary numbers for the analysis |
+| – | `pipeline_demo.py` | The step-through demo window (Part 5) |
 | – | `make_synthetic_recording.py` | Makes a fake recording with known answers, used by the self-test |
 | – | `make_aoi_masks.py` | Turns drawn outlines into the mask files (only needed to redraw the areas of interest) |
 
@@ -154,3 +156,27 @@ They run in this order. `Process participant.command` runs 3, 4 and 5 for you.
 | `detected_pct` is low | Watch `qa_border_gaze.mp4` to see where the picture was lost |
 | `drift_deg` above 0.5° | The glasses slipped: treat that participant's data with caution |
 | Strange repeated sentences in `words.csv` | Whisper made them up during silence: delete them and re-run |
+
+---
+
+## Part 5 – Demo the pipeline step by step
+
+Double-click **`Demo pipeline.command`** and choose a processed participant (e.g. `data/P01`).
+A window opens that walks through every step on that person's real data:
+
+| Step | What you see |
+|---|---|
+| 0 Inputs | The raw scene video with Neon's gaze point |
+| 1 Find the picture | Every candidate shape, and the black frame it picks (green) |
+| 2 Undistort | Raw (curved edges) next to undistorted (straight edges) |
+| 3 Video → picture | The frame warped flat onto the picture, with the gaze point carried across |
+| 4 Accuracy | The gaze around each calibration / validation dot, error in degrees |
+| 5 Correction | Raw vs corrected gaze at the dots |
+| 6 Phases | Timeline: calibration, validation, picture, blank |
+| 7 AOIs | Each fixation, the object it was assigned to, the padding, its CIUs |
+| 8 Speech | Each object word, and what was looked at in the second before |
+| 9 Graphs & heatmap | Gaze vs speech graphs, heatmap, the feature numbers |
+
+**Controls:** ← → (or Back / Next) change step · the slider moves through frames, fixations or words ·
+**Play** runs it · `,` `.` one frame · `[` `]` 30 frames. The right panel explains each step and names
+the function in the code that does it.
