@@ -159,32 +159,33 @@ They run in this order. `Process participant.command` runs 3, 4 and 5 for you.
 
 ---
 
-## Part 5 – Demo the pipeline (click-through presentation)
+## Part 5 – Demo the pipeline (step-by-step walkthrough)
 
 Double-click **`Demo pipeline.command`** and choose a processed participant (e.g. `data/P01`).
-After a few seconds a presentation opens in your browser, built from that person's real data:
+A walkthrough opens in your browser, built from that person's real data.
 
-| Slide | What it shows |
+**How it's organised:** tabs at the top for the stages (Overview, 1 Find the picture … 9 Graphs, Explore,
+Result). Each stage is split into the small steps the code really does, listed on the right; the current
+one is expanded with its explanation, this recording's numbers and a **Show the code** link.
+
+| Stage | Sub-steps you can step through |
 |---|---|
-| Overview | The 9 steps and the key numbers for this person |
-| 0 Inputs | What the glasses record: scene video + gaze point |
-| 1 Find the picture | A short clip: the black frame found in frame after frame |
-| 2 Undistort | Curved edges (raw) next to straight edges (corrected) |
-| 3 Video → picture | A short clip: each frame warped flat onto the picture |
-| 4–5 Accuracy & correction | Switch between raw and corrected gaze at the dots |
-| 6 Phases | Timeline of dots, picture and blank |
-| 7 Objects | Every fixation coloured by object, or the counts |
-| 8 Speech | The transcript: click a highlighted word to see what was looked at just before |
-| 9 Graphs | Gaze graph vs speech graph, or the heatmap |
-| Explore | **Interactive**: replay the scanpath with the words being spoken; click a dot for its details, or any spot on the picture to see which object and CIUs it belongs to |
-| Result | The files that come out |
+| 1 Find the picture | raw frame → straightened → dark pixels → four-cornered shapes → right shape? → contrast score and winner → whole recording |
+| 2 Undistort | how the lens bends a straight grid → raw vs straightened → why exact point undistortion matters (error map) |
+| 3 Video → picture | corners in the video → where they belong on the picture → the homography (matrix shown) |
+| 4 Accuracy | finding the red dot (pick a dot) → error at every dot → why degrees, and the systematic pattern |
+| 5 Correction | the fitted shift/scale/rotation → leave-one-out test (pick the dot to hold out) → keep only if it helps → which fixations changed object |
+| 6 Phases | picture detection from the drawing → every fixation labelled |
+| 7 Objects | overlapping outlines → smallest wins → padding zone → the CIUs (pick one) → result |
+| 8 Speech | transcript on the gaze clock (click a word) → eye-voice span |
+| 9 Graphs | the two sequences → the graphs → the numbers → heatmap |
+| Explore | replay the viewing; click dots or any spot on the picture |
 
-Most slides have a **Code** tab with the few lines that do the new part of that step (read from the
-current code every time the presentation is built).
+**Interactive parts:** pick one of 8 frames from the strip (stages 0, 1, 3: every sub-step updates for that
+frame); pick a dot, a held-out dot or a CIU from the buttons; click words in the transcript; the Explore stage.
 
-**Controls:** **Next / Back** buttons, the arrow keys or space, or click the dots at the bottom.
-Clips play by themselves: pause or drag the slider.
+**Keys:** → / ← next / previous step (continues into the next stage) · ↓ / ↑ next / previous stage ·
+`.` `,` next / previous frame.
 
-The presentation is one file, `results/<PID>/demo.html`. It works offline on any computer (no Python
-needed), so you can copy it to a laptop for a talk. It contains participant data and the copyrighted
-picture: **keep it private, don't upload it.**
+The walkthrough is one file, `results/<PID>/demo.html`, that works offline on any computer. It contains
+participant data and the copyrighted picture: **keep it private, don't upload it.**

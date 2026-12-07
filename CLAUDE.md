@@ -26,8 +26,8 @@ picture and assigned to content-information-unit (CIU) areas of interest.
   the speech order (15 object AOIs at template centroids), Barral et al. (2020)-style AOI features,
   transition matrix, duration-weighted heatmap (1° sigma). One row per participant in `features.csv`;
   figures `graphs.png`, `heatmap.png`.
-- `tools/pipeline_demo.py` – builds `results/<PID>/demo.html`, a self-contained click-through presentation of
-  steps 0–9 on a processed participant (`Demo pipeline.command`). Contains participant data + the picture:
+- `tools/pipeline_demo.py` – builds `results/<PID>/demo.html`, a self-contained step-by-step walkthrough (stages →
+  sub-steps, frame picker, code per step, Explore) of steps 0–9 on a processed participant (`Demo pipeline.command`). Contains participant data + the picture:
   never publish it. Uses PyAV for exact frame access: OpenCV's seek lands up to ±8 frames off on Neon videos.
 - `tools/make_synthetic_recording.py` – synthetic Neon export with ground truth (for testing).
 - `tools/make_aoi_masks.py` – turns per-CIU layer PNGs into masks/polygons/centroids.
@@ -64,7 +64,8 @@ Dot positions (normalised on the picture) must match in the presenter, `live_acc
   The Neon scene camera is wide-angle, so the border is searched for in undistorted frames on an
   enlarged canvas (raw frames: 8% detected; undistorted: 98.6%). Remaining misses are camera start-up
   and motion blur (no candidate quad at all), so YOLO (`--detector cascade/pooled`) can't help there.
-- Point undistortion uses 100 iterations (`UNDIST_CRIT`); OpenCV's default 5 was off by up to 0.9 px.
+- Point undistortion uses 100 iterations (`UNDIST_CRIT`); OpenCV's default 5 is off by up to ~1–2 px towards the
+  image edges. On P01 that mattered for the picture's corners (≤1.6 px), not the gaze (≤0.001 px, gaze stays central).
 - No presenter log → border ratio is measured from the video (`estimate_border_ratio`, ~3% low on synthetic data).
 - Pupil Cloud API: header `api-key`, token in `~/.pupil_cloud_token`; recordings at
   `/v2/workspaces/<ws>/recordings/`, CSV+video export at `/v2/workspaces/<ws>/recordings:raw-data-export?ids=<id>`.

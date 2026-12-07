@@ -533,221 +533,6 @@ def fmt(v, f="{:.2f}", none="–"):
         return esc(v)
 
 
-class Deck:
-    """Collects slides and writes one HTML page."""
-
-    def __init__(self):
-        self.slides = []
-
-    def add(self, kicker, title, lead, visual, points=(), stats=(), code=""):
-        self.slides.append(dict(kicker=kicker, title=title, lead=lead, visual=visual,
-                                points=list(points), stats=list(stats), code=code))
-
-    # ---- visual blocks
-    @staticmethod
-    def image(img, alt=""):
-        return f'<img class="shot" src="{jpg(img)}" alt="{esc(alt)}">'
-
-    @staticmethod
-    def clip(frames, labels):
-        """Auto-playing flipbook with play/pause and a scrubber."""
-        imgs = "".join(f'<img src="{jpg(f, 1300, 72)}" data-label="{esc(l)}"{" hidden" if k else ""}>'
-                       for k, (f, l) in enumerate(zip(frames, labels)))
-        return (f'<div class="clip"><div class="frames">{imgs}</div>'
-                f'<div class="clipbar"><button class="pp" aria-label="Play or pause">❚❚</button>'
-                f'<input type="range" min="0" max="{len(frames) - 1}" value="0" aria-label="Frame">'
-                f'<span class="cl">{esc(labels[0])}</span></div></div>')
-
-    @staticmethod
-    def toggle(options):
-        """[(label, html)] with a segmented switch."""
-        btns = "".join(f'<button class="seg{" on" if k == 0 else ""}" data-k="{k}">{esc(l)}</button>'
-                       for k, (l, _) in enumerate(options))
-        panes = "".join(f'<div class="pane"{" hidden" if k else ""}>{h}</div>' for k, (_, h) in enumerate(options))
-        return f'<div class="toggle"><div class="segs">{btns}</div>{panes}</div>'
-
-    # ---- page
-    def write(self, path, title):
-        n = len(self.slides)
-        out = []
-        for k, s in enumerate(self.slides):
-            stats = "".join(f'<div class="stat"><b>{v}</b><span>{esc(l)}</span></div>' for l, v in s["stats"])
-            pts = "".join(f"<li>{p}</li>" for p in s["points"])
-            out.append(f'''
-<section class="slide" data-i="{k}"{" hidden" if k else ""}>
-  <div class="visual">{s["visual"]}</div>
-  <aside class="notes">
-    <div class="kicker">{esc(s["kicker"])}</div>
-    <h2>{esc(s["title"])}</h2>
-    <p class="lead">{s["lead"]}</p>
-    {f'<div class="stats">{stats}</div>' if stats else ""}
-    {f"<ul>{pts}</ul>" if pts else ""}
-    {f'<div class="code">{esc(s["code"])}</div>' if s["code"] else ""}
-  </aside>
-</section>''')
-        dots = "".join(f'<button class="dot" data-i="{k}" aria-label="Slide {k + 1}: {esc(s["title"])}"></button>'
-                       for k, s in enumerate(self.slides))
-        Path(path).write_text(PAGE.replace("%%TITLE%%", esc(title)).replace("%%SLIDES%%", "".join(out))
-                              .replace("%%DOTS%%", dots).replace("%%N%%", str(n)), encoding="utf-8")
-
-
-PAGE = r"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pipeline demo</title>
-<style>
-:root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1f;--muted:#6e6e73;--line:#e4e2dd;--accent:#2f6fde;--accent-ink:#fff;
---good:#1f8a4c;--bad:#c2412d;--shadow:0 1px 2px rgba(0,0,0,.04),0 8px 30px rgba(0,0,0,.06)}
-@media (prefers-color-scheme:dark){:root{--bg:#151516;--card:#1f1f21;--ink:#f2f2f2;--muted:#a1a1a6;--line:#333336;
---accent:#5b93f0;--shadow:none}}
-*{box-sizing:border-box}[hidden]{display:none!important}html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;
-display:flex;flex-direction:column;overflow:hidden}
-header{display:flex;align-items:center;gap:16px;padding:14px 24px}
-header h1{font-size:15px;font-weight:600;margin:0;letter-spacing:.01em}
-header .count{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px}
-.progress{height:3px;background:var(--line)}.progress i{display:block;height:100%;background:var(--accent);transition:width .3s}
-main{flex:1;min-height:0;padding:20px 24px 8px}
-.slide{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px}
-.slide[hidden]{display:none}
-.visual{min-height:0;background:var(--card);border-radius:16px;box-shadow:var(--shadow);border:1px solid var(--line);
-display:flex;align-items:center;justify-content:center;padding:14px;overflow:hidden}
-.visual>*{max-width:100%;max-height:100%}
-.shot,.pane img{display:block;max-width:100%;max-height:calc(100vh - 230px);object-fit:contain;border-radius:8px;margin:auto}
-.frames img,.toggle .pane img,.mimg img{display:block;max-width:100%;max-height:calc(100vh - 300px);object-fit:contain;border-radius:8px;margin:auto}
-.notes{overflow:auto;padding:6px 4px}
-.kicker{color:var(--accent);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.08em}
-h2{font-size:28px;line-height:1.2;margin:6px 0 10px}
-.lead{font-size:17px;color:var(--ink);margin:0 0 16px}
-ul{padding-left:20px;margin:12px 0;color:var(--ink)}li{margin:6px 0}li::marker{color:var(--muted)}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-.stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.stat span{color:var(--muted);font-size:13px}
-.code{margin-top:16px;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
-footer{display:flex;align-items:center;gap:14px;padding:12px 24px 18px}
-.nav{border:0;border-radius:999px;padding:12px 22px;font:600 15px/1 inherit;cursor:pointer;background:var(--card);
-color:var(--ink);border:1px solid var(--line)}
-.nav.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.nav:disabled{opacity:.35;cursor:default}
-.dots{display:flex;gap:8px;flex:1;justify-content:center;flex-wrap:wrap}
-.dot{width:10px;height:10px;border-radius:50%;border:0;padding:0;background:var(--line);cursor:pointer}
-.dot.on{background:var(--accent);transform:scale(1.25)}
-button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.clip,.toggle{width:100%;display:flex;flex-direction:column;align-items:center;gap:10px}
-.clipbar{display:flex;align-items:center;gap:12px;width:min(100%,760px)}
-.clipbar input{flex:1;accent-color:var(--accent)}.cl{color:var(--muted);font-size:13px;min-width:150px;text-align:right;font-variant-numeric:tabular-nums}
-.pp{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
-.segs{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px}
-.seg{border:0;background:transparent;color:var(--muted);padding:7px 16px;border-radius:999px;font:600 14px/1 inherit;cursor:pointer}
-.seg.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
-.pane{width:100%}.pane[hidden]{display:none}
-.bars{width:100%;max-width:760px;display:grid;grid-template-columns:110px 1fr 44px;gap:6px 12px;align-items:center;font-size:14px}
-.bars i{display:block;height:14px;border-radius:7px;background:var(--accent)}.bars em{font-style:normal;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
-.flow{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;width:100%;max-width:900px;counter-reset:s}
-.flow div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px}
-.flow div b{display:block;font-size:15px;margin-bottom:2px}
-.transcript{max-width:820px;max-height:calc(100vh - 260px);overflow:auto;font-size:17px;line-height:1.9;padding:4px 10px}
-.transcript mark{border-radius:6px;padding:2px 6px;cursor:pointer;color:inherit}
-.transcript mark.y{background:color-mix(in srgb,var(--good) 22%,transparent)}
-.transcript mark.n{background:color-mix(in srgb,var(--bad) 20%,transparent)}
-.transcript mark.sel{outline:2px solid var(--accent)}
-.speech{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px;width:100%;align-items:center}
-.legend{display:flex;gap:16px;font-size:13px;color:var(--muted);margin:4px 10px}
-.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
-.legend .y::before{background:var(--good)}.legend .n::before{background:var(--bad)}
-.files{width:100%;max-width:820px;border-collapse:collapse;font-size:15px}
-.files td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}.files td:first-child{font:13px ui-monospace,Menlo,monospace;white-space:nowrap}
-.codewrap{width:100%;max-width:980px;display:flex;flex-direction:column;gap:10px}
-.codecap{display:flex;flex-direction:column;gap:2px}.codecap b{font-size:16px}.codecap span{color:var(--muted);font:12px ui-monospace,Menlo,monospace}
-.codeblock{margin:0;background:#101217;color:#e8e6e3;border-radius:12px;padding:16px 18px;overflow:auto;
-font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:calc(100vh - 330px);white-space:pre}
-.tk{color:#ff7ab2}.ts{color:#ffa657}.tc{color:#7f8c98;font-style:italic}.tn{color:#d2a8ff}.tf{color:#79c0ff}
-.explore{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px;width:100%;align-items:start}
-.xmain{display:flex;flex-direction:column;gap:8px;min-width:0}
-#xsvg{width:100%;height:auto;max-height:calc(100vh - 330px);border-radius:8px;cursor:crosshair;background:#fff}
-.xbar{display:flex;align-items:center;gap:12px}.xbar input{flex:1;accent-color:var(--accent)}
-.xsub{min-height:26px;font-size:15px;color:var(--muted);text-align:center}.xsub b{color:var(--ink)}
-.xinfo{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px;max-height:calc(100vh - 300px);overflow:auto}
-.xinfo h3{margin:0 0 6px;font-size:17px}.xinfo .muted{color:var(--muted)}.xinfo dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0}
-.xinfo dt{color:var(--muted)}.xinfo dd{margin:0}.chip{display:inline-block;border-radius:999px;padding:2px 9px;margin:2px 3px 2px 0;font-size:12px;background:var(--card);border:1px solid var(--line)}
-@media (max-width:900px){.explore{grid-template-columns:1fr}body{overflow:auto}.slide{grid-template-columns:1fr;height:auto}.speech{grid-template-columns:1fr}
-.shot,.frames img,.pane img{max-height:60vh}main{padding:12px 16px}header,footer{padding-left:16px;padding-right:16px}}
-</style></head><body>
-<header><h1>%%TITLE%%</h1><span class="count" id="count"></span></header>
-<div class="progress"><i id="bar"></i></div>
-<main>%%SLIDES%%</main>
-<footer><button class="nav" id="back">← Back</button><div class="dots">%%DOTS%%</div>
-<button class="nav primary" id="next">Next →</button></footer>
-<script>
-(()=>{const S=[...document.querySelectorAll('.slide')],D=[...document.querySelectorAll('.dot')],N=%%N%%;let cur=0,timers=[];
-function stopClips(){timers.forEach(clearInterval);timers=[]}
-function startClips(s){s.querySelectorAll('.clip').forEach(c=>{const im=[...c.querySelectorAll('.frames img')],r=c.querySelector('input'),
- lab=c.querySelector('.cl'),pp=c.querySelector('.pp');let k=+r.value,play=true;
- const show=j=>{k=(j+im.length)%im.length;im.forEach((x,q)=>x.hidden=q!==k);r.value=k;lab.textContent=im[k].dataset.label};
- const t=setInterval(()=>{if(play)show(k+1)},650);timers.push(t);
- r.oninput=()=>{play=false;pp.textContent='▶';show(+r.value)};pp.onclick=()=>{play=!play;pp.textContent=play?'❚❚':'▶'}})}
-function go(i){i=Math.max(0,Math.min(N-1,i));stopClips();S[cur].hidden=true;cur=i;S[cur].hidden=false;
- D.forEach((d,k)=>d.classList.toggle('on',k===cur));document.getElementById('count').textContent=(cur+1)+' / '+N;
- document.getElementById('bar').style.width=((cur+1)/N*100)+'%';
- document.getElementById('back').disabled=cur===0;const nx=document.getElementById('next');nx.disabled=cur===N-1;
- startClips(S[cur]);try{history.replaceState(null,'','#'+(cur+1))}catch(e){}}
-document.getElementById('back').onclick=()=>go(cur-1);document.getElementById('next').onclick=()=>go(cur+1);
-D.forEach(d=>d.onclick=()=>go(+d.dataset.i));
-document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
- if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();go(cur+1)}
- if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();go(cur-1)}
- if(e.key==='Home')go(0);if(e.key==='End')go(N-1)});
-document.querySelectorAll('.toggle').forEach(t=>{const b=[...t.querySelectorAll('.seg')],p=[...t.querySelectorAll('.pane')];
- b.forEach((x,k)=>x.onclick=()=>{b.forEach((y,q)=>y.classList.toggle('on',q===k));p.forEach((y,q)=>y.hidden=q!==k)})});
-document.querySelectorAll('.speech').forEach(sp=>{const m=[...sp.querySelectorAll('mark')],im=[...sp.querySelectorAll('.mimg img')];
- m.forEach(x=>x.onclick=()=>{m.forEach(y=>y.classList.remove('sel'));x.classList.add('sel');im.forEach((y,q)=>y.hidden=q!==+x.dataset.k)})});
-const X=document.getElementById('xdata');if(X)explore(JSON.parse(X.textContent));
-const h=parseInt(location.hash.slice(1));go(isNaN(h)?0:h-1)})();
-function explore(D){const NS='http://www.w3.org/2000/svg',svg=document.getElementById('xsvg'),info=document.getElementById('xinfo'),
- rng=document.getElementById('xt'),tl=document.getElementById('xtime'),sub=document.getElementById('xsub'),pb=document.getElementById('xplay');
- const el=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e};
- svg.appendChild(el('image',{href:D.pic,x:0,y:0,width:D.W,height:D.H,opacity:.55}));
- const path=el('polyline',{fill:'none',stroke:'#444','stroke-width':1.2,'stroke-opacity':.55});svg.appendChild(path);
- const ring=el('circle',{r:0,fill:'none',stroke:'#111','stroke-width':2.5,'stroke-dasharray':'5 4'});
- const probe=el('circle',{r:0,fill:'none',stroke:'#2f6fde','stroke-width':2.5});
- const raw=el('line',{stroke:'#c2412d','stroke-width':2,'stroke-dasharray':'3 3'});
- const dots=D.fix.map((f,i)=>{const c=el('circle',{cx:f.x,cy:f.y,r:Math.max(3,Math.sqrt(f.d)/2.2),fill:D.cols[f.a]||'#999',
-  stroke:'#fff','stroke-width':1.2,'fill-opacity':.9});c.style.cursor='pointer';
-  c.addEventListener('click',ev=>{ev.stopPropagation();pick(i)});svg.appendChild(c);return c});
- [raw,ring,probe].forEach(e=>svg.appendChild(e));
- const end=D.end;let T=end,play=false,timer=null;
- const maps={};const load=(k,src)=>new Promise(r=>{const im=new Image();im.onload=()=>{const cv=document.createElement('canvas');
-  cv.width=D.W;cv.height=D.H;const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(im,0,0);maps[k]=cx;r()};im.src=src});
- load('o',D.objmap);load('c',D.ciumap);
- const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
- const chips=s=>s?s.split(';').filter(Boolean).map(x=>'<span class="chip">'+esc(x)+'</span>').join(''):'<span class="muted">none</span>';
- function setT(t){T=Math.max(0,Math.min(end,t));rng.value=Math.round(T/end*1000);tl.textContent=T.toFixed(1)+' s';
-  const pts=[];D.fix.forEach((f,i)=>{const on=f.t<=T;dots[i].style.display=on?'':'none';if(on)pts.push(f.x+','+f.y)});
-  path.setAttribute('points',pts.slice(-25).join(' '));
-  const near=D.words.filter(w=>w.t>T-2.2&&w.t<=T+0.3);sub.innerHTML=near.map(w=>w.m?'<b>'+esc(w.w)+'</b>':esc(w.w)).join(' ')||'&nbsp;'}
- function pick(i){const f=D.fix[i];ring.setAttribute('cx',f.x);ring.setAttribute('cy',f.y);ring.setAttribute('r',D.pad);probe.setAttribute('r',0);
-  if(f.rx!=null){raw.setAttribute('x1',f.rx);raw.setAttribute('y1',f.ry);raw.setAttribute('x2',f.x);raw.setAttribute('y2',f.y)}
-  const moved=f.rx!=null?Math.hypot(f.x-f.rx,f.y-f.ry):null;
-  const why=f.dist===0?'inside the outline':(f.dist!=null&&f.dist<=D.pad?f.dist.toFixed(0)+' px outside, within the padding':'not on any object');
-  info.innerHTML='<h3>Fixation '+(i+1)+' of '+D.fix.length+'</h3><dl><dt>Time</dt><dd>'+f.t.toFixed(1)+' s</dd><dt>Duration</dt><dd>'+f.d+' ms</dd>'+
-  '<dt>Object</dt><dd><b>'+esc(f.a)+'</b></dd><dt>Why</dt><dd>'+why+'</dd>'+(moved!=null?'<dt>Correction</dt><dd>moved '+moved.toFixed(0)+' px (red dashes = raw)</dd>':'')+
-  '</dl><div class="muted">CIUs</div>'+chips(f.c)+'<p class="muted">Dashed circle = padding ('+D.pad.toFixed(0)+' px).</p>'}
- svg.addEventListener('click',ev=>{const p=svg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;const q=p.matrixTransform(svg.getScreenCTM().inverse());
-  const x=Math.round(q.x),y=Math.round(q.y);if(x<0||y<0||x>=D.W||y>=D.H||!maps.o)return;
-  const o=maps.o.getImageData(x,y,1,1).data[0],cd=maps.c.getImageData(x,y,1,1).data,bits=cd[2]|(cd[1]<<8)|(cd[0]<<16);
-  const cius=D.c23.filter((n,k)=>bits&(1<<k));probe.setAttribute('cx',x);probe.setAttribute('cy',y);probe.setAttribute('r',9);
-  ring.setAttribute('r',0);raw.setAttribute('x1',0);raw.setAttribute('x2',0);raw.setAttribute('y1',0);raw.setAttribute('y2',0);
-  const here=D.fix.filter(f=>Math.hypot(f.x-x,f.y-y)<=D.pad).length;
-  info.innerHTML='<h3>This spot ('+x+', '+y+')</h3><dl><dt>Object</dt><dd><b>'+(o?esc(D.objs[o-1]):'none (background)')+'</b></dd>'+
-  '<dt>Fixations</dt><dd>'+here+' within '+D.pad.toFixed(0)+' px</dd></dl><div class="muted">CIUs at this spot</div>'+chips(cius.join(';'))+
-  '<p class="muted">Where outlines overlap, the smallest object wins, exactly as in the analysis.</p>'});
- rng.oninput=()=>{play=false;pb.textContent='▶';setT(rng.value/1000*end)};
- pb.onclick=()=>{play=!play;pb.textContent=play?'❚❚':'▶';if(play){if(T>=end)setT(0);clearInterval(timer);
-  timer=setInterval(()=>{if(!play)return clearInterval(timer);setT(T+0.25);if(T>=end){play=false;pb.textContent='▶'}},50)}};
- setT(end)}
-</script></body></html>"""
-
-
 def picture_frames(d, n):
     """n frame indices spread over the picture phase where the picture was detected."""
     on, off = d.summ.get("picture_on_ns"), d.summ.get("picture_off_ns")
@@ -877,215 +662,905 @@ def explore(d):
             f'<script type="application/json" id="xdata">{payload}</script></div>')
 
 
+# ============================================================================ in-depth stage builder
+class Book:
+    """Stages -> sub-steps. Images are stored once and referenced by id."""
+
+    def __init__(self):
+        self.imgs, self.stages = {}, []
+
+    def img(self, im, max_w=1250, q=74):
+        k = f"i{len(self.imgs)}"
+        self.imgs[k] = jpg(im, max_w, q)
+        return k
+
+    def stage(self, key, title, intro, frames=None):
+        st = {"key": key, "title": title, "intro": intro, "frames": frames, "subs": []}
+        self.stages.append(st)
+        return st
+
+    @staticmethod
+    def sub(st, title, text, *, img=None, per_frame=None, variants=None, html_=None, stats=None,
+            note_per_frame=None, code=None):
+        st["subs"].append({"title": title, "text": text, "img": img, "pf": per_frame, "var": variants,
+                           "html": html_, "stats": stats or [], "npf": note_per_frame, "code": code})
+
+    def write(self, path, title):
+        data = json.dumps({"imgs": self.imgs, "stages": self.stages}).replace("</", "<\\/")
+        Path(path).write_text(PAGE.replace("%%TITLE%%", esc(title)).replace("%%DATA%%", data), encoding="utf-8")
+
+
+def code(caption, where, *parts):
+    body = "\n    ...\n".join(snip(*pt) for pt in parts)
+    return (f'<div class="codecap"><b>{esc(caption)}</b><span>{esc(where)}</span></div>'
+            f'<pre class="codeblock">{highlight(body)}</pre>')
+
+
+# ---------------------------------------------------------------- extra renderers
+def quads_info(d, frame_idx):
+    """Stage-1 internals for one frame: undistorted image, threshold, all quads with aspect and
+    contrast, the chosen one."""
+    img = d.und.frame(d.frames.get(frame_idx))
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    blk = cv2.adaptiveThreshold(cv2.GaussianBlur(gray, (5, 5), 0), 255, cv2.ADAPTIVE_THRESH_MEAN_C,
+                                cv2.THRESH_BINARY_INV, 51, 25)
+    blk = cv2.morphologyEx(blk, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    allq = npl.border_candidates(gray, None)
+    info = []
+    for q, con in allq:
+        wq = (np.linalg.norm(q[1] - q[0]) + np.linalg.norm(q[2] - q[3])) / 2
+        hq = (np.linalg.norm(q[3] - q[0]) + np.linalg.norm(q[2] - q[1])) / 2
+        a = wq / max(hq, 1)
+        info.append({"q": q, "con": con, "asp": a, "shape_ok": 0.75 * d.aspect < a < 1.25 * d.aspect})
+    cands = [(i["q"], i["con"]) for i in info if i["shape_ok"]]
+    best, _ = npl.choose_border(cands, None, None, "border")
+    return img, gray, blk, info, best
+
+
+def label_quad(img, q, s, col):
+    """Label above a quad, sized to the image so it stays readable after scaling down."""
+    k = img.shape[1] / 1100
+    x, y = q[:, 0].min(), q[:, 1].min()
+    text(img, s, (int(x), int(max(40 * k, y - 16 * k))), 1.0 * k, col, max(3, int(2.5 * k)))
+
+
+def stage1_images(book, d, fidx):
+    per = {k: [] for k in "abcdef"}
+    notes = {k: [] for k in "def"}
+    for i in fidx:
+        img, gray, blk, info, best = quads_info(d, i)
+        raw = d.frames.get(i).copy()
+        per["a"].append(book.img(raw))
+        per["b"].append(book.img(img))
+        th = cv2.cvtColor(blk, cv2.COLOR_GRAY2BGR)
+        per["c"].append(book.img(th))
+        v = img.copy()
+        for k, it in enumerate(info):
+            cv2.polylines(v, [it["q"].astype(np.int32)], True, (60, 60, 230), 6, cv2.LINE_AA)
+            label_quad(v, it["q"], f"#{k + 1}", (60, 60, 230))
+        per["d"].append(book.img(v))
+        notes["d"].append(f"{len(info)} dark four-cornered shape(s) in this frame.")
+        v = img.copy()
+        lines = []
+        for k, it in enumerate(info):
+            col = (0, 165, 255) if it["shape_ok"] else (150, 150, 150)
+            cv2.polylines(v, [it["q"].astype(np.int32)], True, col, 6, cv2.LINE_AA)
+            label_quad(v, it["q"], f"#{k + 1}  {it['asp']:.2f} {'OK' if it['shape_ok'] else 'X'}", col)
+            lines.append(f"#{k + 1}: width/height {it['asp']:.2f} → {'kept' if it['shape_ok'] else 'rejected'}")
+        per["e"].append(book.img(v))
+        notes["e"].append(f"Expected ≈ {d.aspect:.2f} (allowed {0.75 * d.aspect:.2f}–{1.25 * d.aspect:.2f}).<br>" + "<br>".join(lines))
+        v = img.copy()
+        lines = []
+        for k, it in enumerate(info):
+            if not it["shape_ok"]:
+                continue
+            q = it["q"]
+            m = np.zeros(gray.shape, np.uint8)
+            cv2.fillConvexPoly(m, q.astype(np.int32), 255)
+            wq = (np.linalg.norm(q[1] - q[0]) + np.linalg.norm(q[2] - q[3])) / 2
+            band = max(2, int(0.006 * wq))
+            inner = cv2.subtract(m, cv2.erode(m, np.ones((2 * band + 1,) * 2, np.uint8))) > 0
+            outer = cv2.subtract(cv2.dilate(m, np.ones((4 * band + 1,) * 2, np.uint8)), m) > 0
+            v[inner] = (0.4 * v[inner] + 0.6 * np.array([40, 40, 220])).astype(np.uint8)
+            v[outer] = (0.4 * v[outer] + 0.6 * np.array([230, 160, 40])).astype(np.uint8)
+            ok = it["con"] >= npl.MIN_CONTRAST
+            win = best is not None and np.allclose(q, best)
+            if win:
+                cv2.polylines(v, [q.astype(np.int32)], True, (0, 200, 0), 8, cv2.LINE_AA)
+            label_quad(v, q, f"#{k + 1}  contrast {it['con']:.0f}{'  WINNER' if win else ''}", (0, 140, 0) if win else (40, 40, 40))
+            lines.append(f"#{k + 1}: outside − inside = <b>{it['con']:.0f}</b> grey levels "
+                         f"({'≥' if ok else '<'} {npl.MIN_CONTRAST}){' → <b>chosen</b>' if win else ''}")
+        per["f"].append(book.img(v))
+        notes["f"].append("<br>".join(lines) if lines else "No candidate with the right shape → frame marked missing.")
+    return per, notes
+
+
+def status_strip(d):
+    st = d.corners.status.to_numpy()
+    W, H = 1600, 170
+    img = np.full((H, W, 3), 255, np.uint8)
+    col = {"detected": (60, 160, 60), "interpolated": (0, 170, 240), "missing": (60, 60, 220)}
+    n = len(st)
+    for k, s in enumerate(st):
+        x0, x1 = int(40 + k / n * (W - 80)), int(40 + (k + 1) / n * (W - 80)) + 1
+        cv2.rectangle(img, (x0, 60), (x1, 120), col.get(s, (0, 0, 0)), -1)
+    for k, (s, c) in enumerate(col.items()):
+        cv2.rectangle(img, (40 + k * 300, 18), (64 + k * 300, 42), c, -1)
+        text(img, f"{s} {np.mean(st == s) * 100:.1f}%", (72 + k * 300, 40), 0.7)
+    text(img, "start", (40, 150), 0.6)
+    text(img, "end of recording", (W - 230, 150), 0.6)
+    return img
+
+
+def distortion_grid(d, i):
+    f = d.frames.get(i).copy()
+    u = d.und
+    W, H = u.size
+    for x in np.linspace(0, W, 15):
+        pts = u.distort_points(np.c_[np.full(80, x), np.linspace(0, H, 80)]).astype(np.int32)
+        cv2.polylines(f, [pts], False, (0, 220, 255), 2, cv2.LINE_AA)
+    for y in np.linspace(0, H, 11):
+        pts = u.distort_points(np.c_[np.linspace(0, W, 80), np.full(80, y)]).astype(np.int32)
+        cv2.polylines(f, [pts], False, (0, 220, 255), 2, cv2.LINE_AA)
+    header(f, "a straight grid, as the wide-angle camera sees it")
+    return f
+
+
+def iteration_error_map(d, i):
+    """Error of OpenCV's default point undistortion (5 iterations) vs 100 iterations, and the
+    region where this recording's gaze actually landed."""
+    K, D = d.rec["K"], d.rec["D"]
+    h, w = d.frames.get(i).shape[:2]
+    xs, ys = np.meshgrid(np.arange(0, w, 8), np.arange(0, h, 8))
+    p = np.c_[xs.ravel(), ys.ravel()].astype(np.float64).reshape(-1, 1, 2)
+    a = cv2.undistortPoints(p, K, D, P=K).reshape(-1, 2)
+    b = cv2.undistortPoints(p, K, D, R=None, P=K, criteria=npl.UNDIST_CRIT).reshape(-1, 2)
+    e = np.hypot(*(a - b).T).reshape(xs.shape)
+    r = np.hypot(xs - K[0, 2], ys - K[1, 2])
+    g = d.rec["gaze"]
+    R = float(np.nanpercentile(np.hypot(g.x - K[0, 2], g.y - K[1, 2]), 99.5))
+    c = d.C.reshape(-1, 2) if d.C is not None else np.zeros((0, 2))
+    c = c[np.isfinite(c[:, 0])]
+    Rc = float(np.percentile(np.hypot(c[:, 0] - K[0, 2], c[:, 1] - K[1, 2]), 99.5)) if len(c) else R
+    inside = r <= R
+    v = np.clip(e / 1.0, 0, 1)
+    cm = cv2.applyColorMap((v * 255).astype(np.uint8), cv2.COLORMAP_INFERNO)
+    cm = cv2.resize(cm, (w, h), interpolation=cv2.INTER_NEAREST)
+    f = cv2.addWeighted(d.frames.get(i), 0.4, cm, 0.6, 0)
+    cv2.circle(f, (int(K[0, 2]), int(K[1, 2])), int(R), (255, 255, 255), 4, cv2.LINE_AA)
+    cv2.circle(f, (int(K[0, 2]), int(K[1, 2])), int(Rc), (0, 220, 0), 4, cv2.LINE_AA)
+    header(f, "default (5 iterations) error: black 0 px -> yellow 1 px+")
+    header(f, "white = where gaze landed,  green = where the picture's corners were", line=1)
+    return f, float(e[inside].max()), float(e[r <= Rc].max()), R
+
+def template_corners(d):
+    b = -d.outer[0, 0]
+    s = 1.6
+    W, H = int((d.W + 2 * b) * s), int((d.H + 2 * b) * s)
+    img = np.full((H + 120, W + 120, 3), 255, np.uint8)
+    off = 60
+    pic = cv2.resize(d.tpl, (int(d.W * s), int(d.H * s)))
+    cv2.rectangle(img, (off, off), (off + W, off + H), (0, 0, 0), -1)
+    img[off + int(b * s):off + int(b * s) + pic.shape[0], off + int(b * s):off + int(b * s) + pic.shape[1]] = pic
+    for name, (x, y) in zip(["TL", "TR", "BR", "BL"], d.outer):
+        p = (int(off + (x + b) * s), int(off + (y + b) * s))
+        cv2.circle(img, p, 12, (0, 0, 220), -1, cv2.LINE_AA)
+        text(img, f"{name} ({x:.0f}, {y:.0f})", (min(p[0] + 10, img.shape[1] - 230), max(30, min(p[1] - 14, img.shape[0] - 10))), 0.8, (0, 0, 200))
+    return img
+
+
+def corners_frame(d, i):
+    f = d.frames.get(i).copy()
+    if d.C is not None and not np.isnan(d.C[i, 0, 0]):
+        for name, (x, y) in zip(["TL", "TR", "BR", "BL"], d.C[i]):
+            cv2.circle(f, (int(x), int(y)), 14, (0, 0, 220), -1, cv2.LINE_AA)
+            text(f, f"{name} ({x:.0f}, {y:.0f})", (int(x) + 16, int(y) - 14), 1.0, (0, 0, 200))
+    return f
+
+
+def homography_text(d, i):
+    if d.C is None or np.isnan(d.C[i, 0, 0]):
+        return "No picture in this frame."
+    q = npl.undistort_points(d.C[i], d.rec["K"], d.rec["D"]).astype(np.float32)
+    Hm = cv2.getPerspectiveTransform(q, d.outer)
+    rows = "".join("<tr>" + "".join(f"<td>{v:+.4g}</td>" for v in r) + "</tr>" for r in Hm)
+    g = d.gaze_at_frame(i)
+    gp = (f"Gaze in this frame: video ({g.x:.0f}, {g.y:.0f}) → picture ({g.x_img_raw:.0f}, {g.y_img_raw:.0f})"
+          if g is not None and pd.notna(g.get("x_img_raw", np.nan)) else "")
+    return f'Homography for frame {i}:<table class="mat">{rows}</table>{gp}'
+
+
+def dot_frames(d):
+    """One video frame per calibration/validation dot, with the detected dot and gaze."""
+    out = []
+    if d.acc is None:
+        return out
+    for r in d.acc.itertuples():
+        t = (r.t_start_ns + r.t_end_ns) // 2
+        i = int(np.clip(np.searchsorted(d.rec["frame_ts"], t), 0, len(d.frames) - 1))
+        f = d.frames.get(i).copy()
+        dot = npl.find_red_dot(f)
+        g = d.gaze_at_frame(i)
+        if dot:
+            cv2.drawMarker(f, (int(dot[0]), int(dot[1])), (255, 120, 0), cv2.MARKER_CROSS, 60, 5)
+        if g is not None:
+            cv2.circle(f, (int(g.x), int(g.y)), 26, (0, 200, 255), 5, cv2.LINE_AA)
+            if dot:
+                cv2.line(f, (int(dot[0]), int(dot[1])), (int(g.x), int(g.y)), (90, 90, 90), 2, cv2.LINE_AA)
+        header(f, f"{r.target}: dot found (blue +), gaze (yellow), error {r.error_deg:.2f} deg")
+        out.append((r.target, f))
+    return out
+
+
+def correction_arrows(d):
+    s = 2
+    img = cv2.resize(faded(d.tpl, 0.35), None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC)
+    for r in d.acc[d.acc.kind == "calibration"].itertuples() if "kind" in d.acc else d.acc.itertuples():
+        m = (d.gm.t_ns >= r.t_start_ns + 0.3e9) & (d.gm.t_ns <= r.t_end_ns)
+        raw = d.gm.loc[m, ["x_img_raw", "y_img_raw"]].dropna().to_numpy()
+        if not len(raw):
+            continue
+        tx, ty = npl.TARGETS[r.target]
+        T = (int(tx * d.W * s), int(ty * d.H * s))
+        md = np.median(raw, 0) * s
+        cv2.drawMarker(img, T, (0, 150, 0), cv2.MARKER_CROSS, 44, 5)
+        cv2.circle(img, (int(md[0]), int(md[1])), 10, (60, 60, 230), -1, cv2.LINE_AA)
+        cv2.arrowedLine(img, (int(md[0]), int(md[1])), T, (20, 20, 20), 3, cv2.LINE_AA, tipLength=0.3)
+    header(img, "where the gaze landed (red) vs where the dot was (green +)")
+    return img
+
+
+def loo_images(d):
+    """Leave-one-out: for each calibration dot, the correction fitted on the OTHER dots."""
+    cal = d.acc[d.acc.kind == "calibration"] if "kind" in d.acc else d.acc
+    dots = npl._dot_samples(d.gm.assign(x_img=d.gm.x_img_raw, y_img=d.gm.y_img_raw), cal, (d.W, d.H))
+    out = []
+    if len(dots) < 4:
+        return out
+    s = 2
+    for i, (name, p, t) in enumerate(dots):
+        M = npl._fit("affine", dots[:i] + dots[i + 1:])
+        img = cv2.resize(faded(d.tpl, 0.35), None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC)
+        for j, (_, pj, tj) in enumerate(dots):
+            cv2.drawMarker(img, tuple((tj * s).astype(int)), (0, 150, 0) if j != i else (180, 0, 180),
+                           cv2.MARKER_CROSS, 44 if j == i else 26, 5 if j == i else 3)
+        c = npl.apply_correction(p, M)
+        for q in p[::3]:
+            cv2.circle(img, tuple((q * s).astype(int)), 3, (120, 120, 255), -1)
+        for q in c[::3]:
+            cv2.circle(img, tuple((q * s).astype(int)), 3, (200, 120, 30), -1)
+        e0 = np.median(np.hypot(*(p - t).T)) / d.ppd
+        e1 = np.median(np.hypot(*(c - t).T)) / d.ppd
+        header(img, f"held out: {name}   raw {e0:.2f} deg  ->  corrected {e1:.2f} deg (fit on the other {len(dots) - 1})")
+        out.append((name, img, e0, e1))
+    return out
+
+
+def affine_text(M, ppd):
+    if M is None:
+        return "No correction fitted."
+    A = np.array(M)[:2].T                                  # 2x2 linear part
+    tvec = np.array(M)[2]
+    sx, sy = np.linalg.norm(A[:, 0]), np.linalg.norm(A[:, 1])
+    rot = np.degrees(np.arctan2(A[1, 0], A[0, 0]))
+    return (f"Shift: {tvec[0]:+.0f} px, {tvec[1]:+.0f} px (at the picture's top-left corner)<br>"
+            f"Scale: horizontal ×{sx:.3f}, vertical ×{sy:.3f}<br>Rotation: {rot:+.2f}°<br>"
+            "A vertical scale above 1 stretches the gaze apart vertically – that is what fixes an error "
+            "that grows towards the bottom.")
+
+
+def label_change_image(d):
+    s = 2
+    img = cv2.resize(faded(d.tpl, 0.4), None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC)
+    fa = d.fa.dropna(subset=["x_img", "x_img_raw"])
+    raw = npl.assign_aois(fa.assign(x_img=fa.x_img_raw, y_img=fa.y_img_raw), d.masks, d.pad_px)
+    changed = raw.aoi.to_numpy() != fa.aoi.to_numpy()
+    for (r, ch) in zip(fa.itertuples(), changed):
+        a, b = (int(r.x_img_raw * s), int(r.y_img_raw * s)), (int(r.x_img * s), int(r.y_img * s))
+        cv2.arrowedLine(img, a, b, (60, 60, 230) if ch else (170, 170, 170), 2 if ch else 1, cv2.LINE_AA, tipLength=0.3)
+    header(img, f"raw -> corrected position of every picture fixation (red = object label changed: {changed.sum()})")
+    pairs = pd.Series([f"{x} → {y}" for x, y, c in zip(raw.aoi, fa.aoi, changed) if c]).value_counts().head(6)
+    return img, int(changed.sum()), len(fa), pairs
+
+
+def ink_chart(d):
+    Wd, Hd = 1700, 520
+    img = np.full((Hd, Wd, 3), 255, np.uint8)
+    ink = d.corners.picture_ink.to_numpy()
+    sm = pd.Series(ink).ffill().bfill().rolling(9, center=True, min_periods=1).median().to_numpy()
+    n = len(ink)
+    top = max(np.nanmax(ink), 0.03)
+    X = lambda k: int(60 + k / n * (Wd - 120))                                  # noqa: E731
+    Y = lambda v: int(440 - min(v / top, 1) * 360)                              # noqa: E731
+    pts = [(X(k), Y(v)) for k, v in enumerate(ink) if np.isfinite(v)]
+    for p in pts[::2]:
+        cv2.circle(img, p, 1, (170, 170, 170), -1)
+    cv2.polylines(img, [np.array([(X(k), Y(v)) for k, v in enumerate(sm)], np.int32)], False, (200, 120, 30), 2, cv2.LINE_AA)
+    cv2.line(img, (60, Y(0.02)), (Wd - 60, Y(0.02)), (60, 60, 230), 2)
+    text(img, "threshold 0.02: above = picture on screen", (70, Y(0.02) - 10), 0.7, (60, 60, 230))
+    text(img, "grey = dark-pixel fraction inside the frame, per video frame;  blue = smoothed (0.3 s)", (60, 40), 0.75)
+    for sec in range(0, int(d.t_of(n - 1)) + 1, 20):
+        x = X(np.searchsorted(d.rec["frame_ts"], d.rec["frame_ts"][0] + sec * 1e9))
+        cv2.line(img, (x, 442), (x, 455), (0, 0, 0), 2)
+        text(img, f"{sec}s", (x - 14, 480), 0.55)
+    return img
+
+
+def overlap_image(d):
+    stack = np.zeros((d.H, d.W), np.int32)
+    for m in d.masks.values():
+        stack += m
+    img = faded(d.tpl, 0.4)
+    for n, m in d.masks.items():
+        mask_outline(img, m, colour(n), 2)
+    ov = stack > 1
+    img[ov] = (0.4 * img[ov] + 0.6 * np.array([60, 60, 220])).astype(np.uint8)
+    img = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    header(img, f"red = where two or more objects overlap ({ov.mean() * 100:.1f}% of the picture)")
+    return img
+
+
+def winner_map(d):
+    objs = sorted(d.masks, key=lambda n: d.masks[n].sum())
+    img = faded(d.tpl, 0.5).astype(np.float32)
+    for n in reversed(objs):                                  # smallest painted last = wins
+        m = d.masks[n]
+        img[m] = 0.45 * img[m] + 0.55 * np.array(colour(n), np.float32)
+    img = cv2.resize(img.astype(np.uint8), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    header(img, "each pixel coloured by the object a fixation there gets (smallest wins)")
+    return img
+
+
+def padding_map(d):
+    anym = np.zeros((d.H, d.W), bool)
+    for m in d.masks.values():
+        anym |= m
+    dist = cv2.distanceTransform((~anym).astype(np.uint8), cv2.DIST_L2, 5)
+    zone = (~anym) & (dist <= d.pad_px)
+    img = faded(d.tpl, 0.45)
+    img[zone] = (0.35 * img[zone] + 0.65 * np.array([0, 190, 255])).astype(np.uint8)
+    bg = (~anym) & ~zone
+    img[bg] = (0.6 * img[bg] + 0.4 * np.array([150, 150, 150])).astype(np.uint8)
+    img = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    header(img, f"orange = padding zone ({d.pad_px:.0f} px): counts for the nearest object;  grey = background")
+    return img, float(zone.mean())
+
+
+def ciu_variant_images(d):
+    p = Path(d.tpl_dir).parent / "ciu23_masks"
+    comp = json.loads((p / "composite_definitions.json").read_text()) if (p / "composite_definitions.json").exists() else {}
+    m23 = npl.load_masks(p) if p.exists() else {}
+    out = []
+    for n, parts in comp.items():
+        if n not in m23 or "+" not in parts:
+            continue
+        img = faded(d.tpl, 0.45)
+        m = m23[n]
+        img[m] = (0.45 * img[m] + 0.55 * np.array([200, 120, 30])).astype(np.uint8)
+        mask_outline(img, m, (160, 80, 0), 3)
+        img = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        header(img, f"{n} = {parts.replace('+', ' + ')}")
+        out.append((n, img))
+    return out
+
+
+def evs_hist(d):
+    mn = d.mentions
+    v = mn.eye_voice_span_ms.dropna().to_numpy() if mn is not None else np.array([])
+    Wd, Hd = 1500, 560
+    img = np.full((Hd, Wd, 3), 255, np.uint8)
+    if not len(v):
+        return img
+    bins = np.arange(0, 5001, 250)
+    h, _ = np.histogram(v, bins)
+    for k, c in enumerate(h):
+        x0 = 80 + k * (Wd - 160) // len(h)
+        x1 = 80 + (k + 1) * (Wd - 160) // len(h) - 4
+        cv2.rectangle(img, (x0, 460 - int(c / max(h.max(), 1) * 360)), (x1, 460), (200, 120, 30), -1)
+        if c:
+            text(img, str(c), (x0 + 8, 452 - int(c / max(h.max(), 1) * 360)), 0.6)
+    for ms in range(0, 5001, 1000):
+        x = 80 + int(ms / 5000 * (Wd - 160))
+        text(img, f"{ms // 1000} s", (x - 12, 500), 0.7)
+    med = np.median(v)
+    x = 80 + int(med / 5000 * (Wd - 160))
+    cv2.line(img, (x, 80), (x, 462), (60, 60, 230), 3)
+    text(img, f"median {med:.0f} ms", (x + 8, 100), 0.8, (60, 60, 230))
+    text(img, "eye-voice span: last look at the object -> naming it", (80, 50), 0.85)
+    return img
+
+
+def chips(seq, limit=60):
+    out = "".join(f'<span class="chip" style="--c:rgb{colour(n)[::-1]}">{esc(n)}</span>' for n in seq[:limit])
+    return out + (f'<span class="more">… +{len(seq) - limit}</span>' if len(seq) > limit else "")
+
+
+def transcript_html(d, st):
+    """Words coloured by role: mentions (clickable), compound modifiers, words outside the picture."""
+    mn, w = d.mentions, d.words
+    if mn is None or w is None:
+        return "<p>No transcript.</p>", ""
+    import align_speech as asp
+    by_t = {round(r.start_s, 2): (k, r) for k, r in enumerate(mn.itertuples())}
+    toks = [asp.norm(x) for x in w.word]
+    lookup = {x: a for a, ws in asp.KEYWORDS.items() for x in ws}
+    p_on, p_off = d.summ.get("picture_on_ns"), d.summ.get("picture_off_ns")
+    t0 = d.rec["frame_ts"][0]
+    parts = []
+    for k, r in enumerate(w.itertuples()):
+        hit = by_t.get(round(r.start_s, 2))
+        on = t0 + r.start_s * 1e9
+        if hit:
+            j, m = hit
+            parts.append(f'<mark class="{"y" if m.looked_in_window else "n"}" data-k="{j}" title="{esc(m.named_aoi)}">{esc(r.word)}</mark>')
+        elif toks[k] in lookup and k + 1 < len(toks) and (toks[k], toks[k + 1]) in asp.COMPOUNDS:
+            parts.append(f'<span class="cmp" title="modifier in a compound: not counted">{esc(r.word)}</span>')
+        elif toks[k] in lookup and p_on and not (p_on <= on <= p_off):
+            parts.append(f'<span class="out" title="outside the picture phase: not counted">{esc(r.word)}</span>')
+        elif p_on and not (p_on <= on <= p_off):
+            parts.append(f'<span class="dim">{esc(r.word)}</span>')
+        else:
+            parts.append(esc(r.word))
+    imgs = "".join(f'<img src="{jpg(st.s8(j)[0], 900, 72)}"{" hidden" if j else ""} alt="mention {j + 1}">'
+                   for j in range(len(mn)))
+    return " ".join(parts), imgs
+
+
 def build(d, out):
-    st, sm, deck = Steps(d), d.summ, Deck()
-    corr, fa, mn, f = d.corr, d.fa, d.mentions, (d.feats.iloc[0] if d.feats is not None and len(d.feats) else {})
-    pid = d.res.name
+    st, sm, B = Steps(d), d.summ, Book()
+    corr, fa, mn = d.corr, d.fa, d.mentions
+    f = d.feats.iloc[0] if d.feats is not None and len(d.feats) else {}
     getf = lambda k: f.get(k, np.nan) if hasattr(f, "get") else np.nan          # noqa: E731
-    frames = picture_frames(d, 12)
-    mid = frames[len(frames) // 2]
-    dur = d.t_of(len(d.rec["frame_ts"]) - 1)
-    T = Deck.toggle
-    print("  rendering slides ...")
+    pid = d.res.name
+    fidx = picture_frames(d, 8)
+    flabels = [f"{d.t_of(i):.0f} s" for i in fidx]
+    thumbs = [B.img(cv2.resize(d.frames.get(i), (240, 180)), 240, 70) for i in fidx]
+    mid = fidx[len(fidx) // 2]
+    print("  stage 0-1 ...")
 
-    # overview
-    flow = "".join(f"<div><b>{t}</b>{x}</div>" for t, x in [
-        ("1 Find the picture", "in every video frame"), ("2 Undistort", "remove the lens curve"),
+    # ---- 0 overview + inputs
+    S = B.stage("start", "Overview", f"One recording ({pid}) from raw glasses data to graphs.")
+    flow = "".join(f'<div class="fl"><b>{t}</b><span>{x}</span></div>' for t, x in [
+        ("1 Find the picture", "black frame in every video frame"), ("2 Undistort", "straighten the wide-angle lens"),
         ("3 Video → picture", "one conversion per frame"), ("4 Accuracy", "error at the dots"),
-        ("5 Correction", "fit on C, test on V"), ("6 Phases", "what was on screen"),
-        ("7 Objects", "fixation → AOI and CIUs"), ("8 Speech", "words ↔ gaze"),
-        ("9 Graphs", "gaze vs speech")])
-    deck.add("Overview", f"One recording, start to finish ({pid})",
-             "Where on the Cookie Theft picture was this person looking, what did they say, and how do the "
-             "two line up? Nine steps turn the raw glasses recording into those answers.",
-             f'<div class="flow">{flow}</div>',
-             ["Each step has a <b>Code</b> tab with the key lines", "The <b>Explore</b> slide near the end is interactive"],
-             stats=[("Recording", f"{dur:.0f} s"), ("Picture found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%"),
-                    ("Accuracy", f"{fmt(sm.get('accuracy_deg'))}°"), ("Picture fixations", f"{sm.get('picture_fixations', '–')}"),
-                    ("Object words", f"{len(mn) if mn is not None else '–'}"),
-                    ("Looked before naming", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%")])
+        ("5 Correction", "fit on C, test honestly"), ("6 Phases", "what was on screen"),
+        ("7 Objects", "fixation → object + CIUs"), ("8 Speech", "words ↔ gaze"), ("9 Graphs", "look order vs speech order")])
+    B.sub(S, "The pipeline", "Nine stages. Each is broken into the small steps the code actually performs — "
+          "use <b>Next</b> (or →) to walk through them, and the tabs at the top to jump.",
+          html_=f'<div class="flow">{flow}</div>',
+          stats=[("Recording", f"{d.t_of(len(d.rec['frame_ts']) - 1):.0f} s"),
+                 ("Picture found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%"),
+                 ("Accuracy", f"{fmt(sm.get('accuracy_deg'))}°"), ("Picture fixations", f"{sm.get('picture_fixations', '–')}"),
+                 ("Object words", f"{len(mn) if mn is not None else '–'}"),
+                 ("Looked before naming", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%")])
+    B.sub(S, "What the glasses record",
+          "The scene camera films what's in front of the person; Neon reports gaze as a point <i>in that video</i> "
+          "(yellow), ~200 times a second. Nothing is known about the picture yet. Pick a frame below.",
+          per_frame=[B.img(st.s0(i)[0]) for i in fidx],
+          stats=[("Frames", f"{len(d.frames):,}"), ("Gaze samples", f"{len(d.rec['gaze']):,}"),
+                 ("Fixations", f"{len(d.rec['fix']):,}")],
+          code=code("Reading the export (columns found by name, so export versions don't matter)",
+                    "neon_pipeline.py · load_recording()", ("neon_pipeline.py", "def _col(", "raise KeyError")))
+    S["frames"] = {"labels": flabels, "thumbs": thumbs}
 
-    deck.add("Step 0", "What the glasses record",
-             "The Neon glasses film what's in front of the person and say where they look <i>in that video</i>. "
-             "At this point nothing is known about the picture.",
-             Deck.image(st.s0(mid)[0], "scene frame with gaze"),
-             ["<b>Scene video</b>: the front camera, ~30 frames/s", "<b>Gaze</b>: ~200 points/s (red circle)",
-              "<b>Fixations</b>: Neon's grouping of gaze into steady looks", "<b>Audio</b>: what the person says"],
-             [("Frames", f"{len(d.frames):,}"), ("Gaze samples", f"{len(d.rec['gaze']):,}")],
-             "neon_pipeline.py · load_recording()")
+    # ---- 1 find the picture
+    per, notes = stage1_images(B, d, fidx)
+    S = B.stage("find", "1 Find the picture",
+                "The head moves, so the picture is somewhere else in every frame. Pick a frame and step through "
+                "how the code finds it.", {"labels": flabels, "thumbs": thumbs})
+    B.sub(S, "The raw frame", "This is what the camera recorded. Note the curved edges near the sides: that is "
+          "the wide-angle lens (stage 2).", per_frame=per["a"])
+    B.sub(S, "Straighten it first", "The frame is undistorted onto a larger canvas so straight edges are straight "
+          "and nothing near the edge is cut off. All searching happens in this image.", per_frame=per["b"],
+          code=code("Enlarged canvas, same focal length", "neon_pipeline.py · Undistorter",
+                    ("neon_pipeline.py", "# Undistorting stretches", "self.size = ")))
+    B.sub(S, "Mark everything dark", "An adaptive threshold marks pixels clearly darker than their surroundings "
+          "(white here). The thick black frame becomes a clean white ring.", per_frame=per["c"],
+          code=code("Adaptive threshold + closing", "neon_pipeline.py · border_candidates()",
+                    ("neon_pipeline.py", "blk = cv2.adaptiveThreshold", "cnts, _ = cv2.findContours")))
+    B.sub(S, "Find four-cornered shapes", "Outlines of the white regions are simplified; those with exactly four "
+          "corners, convex, and of reasonable size are candidates.", per_frame=per["d"], note_per_frame=notes["d"],
+          code=code("Keep convex quadrilaterals", "neon_pipeline.py · border_candidates()",
+                    ("neon_pipeline.py", "for c in cnts:", "q = order_corners(q)")))
+    B.sub(S, "Right shape?", "A candidate must have the picture's width/height ratio (±25%, which allows a 30° "
+          "oblique view). This rejects the monitor bezel (16:9) and other rectangles.", per_frame=per["e"],
+          note_per_frame=notes["e"],
+          code=code("Aspect check", "neon_pipeline.py · border_candidates()",
+                    ("neon_pipeline.py", "# outer-edge aspect", "continue")))
+    B.sub(S, "Dark inside, white outside", "For each remaining shape: mean brightness just outside the edge (blue "
+          "band, the white margin) minus just inside (red band, the black frame). The highest wins if it beats "
+          f"{npl.MIN_CONTRAST} grey levels; its corners are then refined to sub-pixel precision.",
+          per_frame=per["f"], note_per_frame=notes["f"],
+          code=code("Contrast score and choice", "neon_pipeline.py · border_candidates() · choose_border()",
+                    ("neon_pipeline.py", "band = max(2, int(0.006 * wq))", "out.append((q, float"),
+                    ("neon_pipeline.py", "if mode == \"border\":", "return (q, \"border\")")))
+    B.sub(S, "Across the whole recording", "Repeated for every frame. Gaps of up to 6 frames (motion blur from "
+          "quick head turns) are filled in from the neighbours; longer gaps stay missing.",
+          img=B.img(status_strip(d)),
+          stats=[("Found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%"), ("Filled in", f"{fmt(sm.get('interpolated_pct'), '{:.1f}')}%"),
+                 ("Missing", f"{fmt(sm.get('missing_pct'), '{:.1f}')}%")],
+          code=code("Fill short gaps", "neon_pipeline.py · detect_corners()",
+                    ("neon_pipeline.py", "# interpolate short gaps", "status[j] = \"interpolated\"")))
 
-    deck.add("Step 1", "Find the picture in every frame",
-             "The head keeps moving, so the picture is somewhere else in each frame. Its thick black frame is "
-             "easy to spot.",
-             T([("Picture", Deck.clip([st.s1(i)[0] for i in frames], [f"{d.t_of(i):.0f} s" for i in frames])),
-                ("Code", code_block("A candidate must have the picture's shape and a dark-inside / white-outside edge",
-                                    "neon_pipeline.py · border_candidates()",
-                                    ("neon_pipeline.py", "# outer-edge aspect", "out.append((q, float"),
-                                    ("neon_pipeline.py", "def choose_border(", "boxes = boxes or []")))]),
-             ["Look for dark four-cornered shapes (grey)", "Keep those shaped like the picture (orange)",
-              "Pick the one that is dark inside and white outside (green)",
-              "Short gaps (blur from quick head turns) are filled from neighbouring frames"],
-             [("Frames found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%"),
-              ("Filled in", f"{fmt(sm.get('interpolated_pct'), '{:.1f}')}%")],
-             "neon_pipeline.py · border_candidates() · choose_border() · detect_corners()")
+    print("  stage 2-3 ...")
+    # ---- 2 undistort
+    errmap, emax, ecorn, Rg = iteration_error_map(d, mid)
+    S = B.stage("undistort", "2 Undistort", "Why the lens matters, and the two fixes that made the real data work.")
+    B.sub(S, "The lens bends straight lines", "A straight grid in the real world, drawn as this camera sees it. "
+          "Lines bow outwards more and more towards the edges.", img=B.img(distortion_grid(d, mid)))
+    B.sub(S, "Raw vs straightened", "Left: the picture's edge (green) bows away from straight lines between its "
+          "corners (red). Right: after undistortion it is straight, so four corners describe it exactly.",
+          img=B.img(st.s2(mid)[0]),
+          stats=[("Found in raw frames", "8%"), ("Straightened", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%")])
+    B.sub(S, "Exact point undistortion", "Gaze points are undistorted with an iterative method. OpenCV's default "
+          "stops after 5 iterations: fine in the centre, increasingly off towards the edges (the map). The "
+          "picture's corners are undistorted the same way and lie further out than the gaze (green circle). "
+          "The pipeline uses 100 iterations, which is exact in both regions.",
+          img=B.img(errmap),
+          stats=[("Default, gaze region", f"≤ {emax:.3f} px"), ("Default, corner region", f"≤ {ecorn:.2f} px"),
+                 ("With 100 iterations", "< 0.001 px")],
+          code=code("100 iterations", "neon_pipeline.py · undistort_points()",
+                    ("neon_pipeline.py", "UNDIST_CRIT = ", "UNDIST_CRIT = "),
+                    ("neon_pipeline.py", "def undistort_points(", "return cv2.undistortPoints")))
 
-    deck.add("Step 2", "Straighten the wide-angle image",
-             "The camera is wide-angle, so straight edges come out curved. Straightening first makes the "
-             "picture's four corners describe it exactly.",
-             T([("Picture", Deck.image(st.s2(mid)[0], "raw vs undistorted")),
-                ("Code", code_block("New: an enlarged canvas so nothing at the edge is cut off, and exact point undistortion",
-                                    "neon_pipeline.py · Undistorter · UNDIST_CRIT",
-                                    ("neon_pipeline.py", "# Undistorting stretches", "self.size = "),
-                                    ("neon_pipeline.py", "UNDIST_CRIT = ", "UNDIST_CRIT = ")))]),
-             ["Left: the frame's edges bend (green) away from straight lines (red)",
-              "Right: after undistortion they're straight", "The gaze point is straightened the same way"],
-             [("Found in raw frames", "8%"), ("After straightening", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%")],
-             "neon_pipeline.py · Undistorter · undistort_points()")
+    # ---- 3 video -> picture
+    S = B.stage("map", "3 Video → picture", "Four corners per frame are enough to map any point in the video onto "
+                "the flat picture.", {"labels": flabels, "thumbs": thumbs})
+    B.sub(S, "Four corners in the video", "The frame's corners from stage 1 (top-left, top-right, bottom-right, "
+          "bottom-left), in video pixels.", per_frame=[B.img(corners_frame(d, i)) for i in fidx])
+    B.sub(S, "…and where they belong on the picture", "The same four corners on the 850 × 612 template. The frame "
+          f"sits {-d.outer[0, 0]:.0f} px outside the picture (measured from the video: border = "
+          f"{d.ratio:.4f} × picture width).", img=B.img(template_corners(d)))
+    B.sub(S, "One conversion per frame", "Four point pairs define a homography: a 3 × 3 matrix that maps every "
+          "point in this frame onto the picture. Here the whole frame is pushed through it.",
+          per_frame=[B.img(st.s3(i)[0]) for i in fidx], note_per_frame=[homography_text(d, i) for i in fidx],
+          code=code("A homography per frame, applied to the gaze of that frame", "neon_pipeline.py",
+                    ("neon_pipeline.py", "def frame_homographies(", "return Hs"),
+                    ("neon_pipeline.py", "for f in np.unique(fi):", "xy[m] = apply_h")))
 
-    deck.add("Step 3", "From the video onto the picture",
-             "From the four corners, each frame gets its own conversion onto the flat 850 × 612 picture, so "
-             "head movement no longer matters.",
-             T([("Picture", Deck.clip([st.s3(i)[0] for i in frames], [f"{d.t_of(i):.0f} s" for i in frames])),
-                ("Code", code_block("One homography per video frame; every gaze sample uses the one of its own frame",
-                                    "neon_pipeline.py · frame_homographies() · map_gaze()",
-                                    ("neon_pipeline.py", "def frame_homographies(", "return Hs"),
-                                    ("neon_pipeline.py", "for f in np.unique(fi):", "xy[m] = apply_h")))]),
-             ["Right: the same frame, warped flat", "The gaze point (red) is carried across with it",
-              "From here on, everything is in picture coordinates"],
-             code="neon_pipeline.py · frame_homographies() · map_gaze()")
+    print("  stage 4-5 ...")
+    # ---- 4 accuracy
+    S = B.stage("acc", "4 Accuracy", "Dots at known places show how far off the gaze is.")
+    dfr = dot_frames(d)
+    if dfr:
+        B.sub(S, "Find the dot", "During C and V, a red dot is shown. It is found by colour and roundness in each "
+              "frame, mapped onto the picture (stage 3) and named by where it is – which also tells calibration "
+              "from validation dots. Pick a dot.", variants=[(n, B.img(f)) for n, f in dfr],
+              code=code("Name the dot by its position", "neon_pipeline.py · measure_accuracy()",
+                        ("neon_pipeline.py", "d = find_red_dot(frame)", "dots.append((i, du[0], name))")))
+    B.sub(S, "Error at every dot", "All gaze samples while each dot was shown (the first 0.3 s are skipped while "
+          "the eyes move to it). The error is the angle between gaze and dot.", img=B.img(st.s4(0)[0]),
+          stats=[(r.target, f"{r.error_deg:.2f}°") for r in d.acc.itertuples()][:6] if d.acc is not None else [])
+    B.sub(S, "Why degrees?", f"Degrees of visual angle don't depend on screen size or distance. Here 1° = "
+          f"{d.ppd:.1f} picture pixels, measured from the camera geometry. The gaze is consistently "
+          "<b>left and low</b>, and worse at the bottom – a systematic error, which means it can be corrected.",
+          img=B.img(correction_arrows(d)))
 
-    rows = "".join(f"<li><b>{esc(k)}</b>: {v:.2f}° raw" + (f" → {corr.get('calibration_loo_deg', {}).get(k, np.nan):.2f}° corrected"
-                   if corr.get("calibration_loo_deg") else "") + "</li>"
-                   for k, v in (corr.get("calibration_raw_deg") or {}).items())
-    val = [(f"Validation {v['when']}", f"{fmt(v['raw_median_deg'])}° → {fmt(v['corrected_median_deg'])}°")
-           for v in corr.get("validation_runs", [])]
-    honest = ("checked on the validation dots, which the correction never saw" if corr.get("decided_on") == "validation"
-              else "checked by leaving each dot out in turn (no validation dots in this recording)")
-    deck.add("Steps 4–5", "How accurate is the gaze, and fixing it",
-             f"Red dots appear at known places. The gap between gaze and dot is the error. A correction "
-             f"fitted on the calibration dots removes the systematic part, {honest}.",
-             T([("Raw gaze", Deck.image(st.s4(0)[0], "raw gaze at dots")),
-                ("Corrected", Deck.image(st.s5(0)[0], "corrected gaze at dots")),
-                ("Code", code_block("New: the correction is only kept if it beats no correction on dots it never saw",
-                                    "neon_pipeline.py · fit_gaze_correction()",
-                                    ("neon_pipeline.py", "for i, (n, p, t) in enumerate(dots):", "M = _fit(kind, dots)"),
-                                    ("neon_pipeline.py", "# apply?", 'rep["applied"] = True')))]),
-             [f"Error per calibration dot:<ul>{rows}</ul>" if rows else "No dots found",
-              "Applied only if it lowers the error; raw positions are kept"],
-             [("Before", f"{fmt(corr.get('calibration_raw_median_deg'))}°"),
-              ("After", f"{fmt(corr.get('accuracy_deg'))}°")] + val,
-             "neon_pipeline.py · measure_accuracy() · fit_gaze_correction()")
+    # ---- 5 correction
+    S = B.stage("corr", "5 Correction", "Remove the systematic part of the error – and prove it helps.")
+    Mfull = corr.get("matrix_3x2")
+    B.sub(S, "Fit a correction", "An affine correction (shift + scale + rotation) is fitted on the calibration dots "
+          "so the gaze lands on them. What it does here:<br><br>" + affine_text(Mfull, d.ppd),
+          img=B.img(st.s5(0)[0]),
+          code=code("Least-squares affine fit", "neon_pipeline.py · _fit()", ("neon_pipeline.py", "def _fit(", "return M")))
+    loo = loo_images(d)
+    if loo:
+        B.sub(S, "Honest test: leave one out", "A correction always fits the dots it was made from. So for each dot, "
+              "fit on the <b>other four</b> and test on the held-out one. Pick the dot to hold out.",
+              variants=[(f"{n} {e0:.2f}° → {e1:.2f}°", B.img(im)) for n, im, e0, e1 in loo],
+              stats=[("Mean raw", f"{np.mean([x[2] for x in loo]):.2f}°"), ("Mean held-out", f"{np.mean([x[3] for x in loo]):.2f}°")],
+              code=code("Leave-one-out", "neon_pipeline.py · fit_gaze_correction()",
+                        ("neon_pipeline.py", "for i, (n, p, t) in enumerate(dots):", "M = _fit(kind, dots)")))
+    vr = corr.get("validation_runs", [])
+    B.sub(S, "Keep it only if it helps", ("With validation dots (key V), the correction is judged on those instead – "
+          "dots it never saw – at the start and the end of the session (the end shows if the glasses slipped). "
+          if not vr else "Judged on the validation dots, which the fit never saw. ") +
+          f"Here: <b>{'applied' if corr.get('applied') else 'not applied'}</b>, judged on "
+          f"{str(corr.get('decided_on', '–')).replace('_', ' ')}. Raw positions are always kept.",
+          html_="<div class='big'>" + f"{fmt(corr.get('calibration_raw_median_deg'))}° → {fmt(corr.get('accuracy_deg'))}°" + "</div>",
+          stats=[(f"Validation {v['when']}", f"{fmt(v['raw_median_deg'])}° → {fmt(v['corrected_median_deg'])}°") for v in vr]
+          + [("Drift", f"{fmt(corr.get('drift_deg'))}°")] if vr else [("Padding from", str(corr.get('accuracy_source', '–')).replace('_', ' '))],
+          code=code("The decision", "neon_pipeline.py · fit_gaze_correction()",
+                    ("neon_pipeline.py", "# apply?", 'rep["applied"] = True')))
+    lim, nch, ntot, pairs = label_change_image(d)
+    B.sub(S, "What it changes", f"Every picture fixation moved from its raw to its corrected position. {nch} of "
+          f"{ntot} land on a different object (red).", img=B.img(lim),
+          stats=[(k, str(v)) for k, v in pairs.items()])
 
-    counts = d.fm.phase.value_counts().to_dict()
-    deck.add("Step 6", "What was on screen, and when",
-             "Every fixation is labelled by what the screen showed. Only fixations while the picture was up "
-             "go into the analysis.",
-             T([("Picture", Deck.image(st.s6(-1)[0], "timeline")),
-                ("Code", code_block("The picture counts as 'on' when the frame contains drawn lines (smoothed over ~0.3 s)",
-                                    "neon_pipeline.py · label_phases()",
-                                    ("neon_pipeline.py", "sm = pd.Series(ink)", "pic_on = sm")))]),
-             ["<b>Calibration / validation</b>: during the red dots",
-              "<b>Picture</b>: recognised by the drawing inside the frame (curve below)",
-              "<b>Blank</b>: frame shown, picture hidden"],
-             [(k.capitalize(), f"{v}") for k, v in counts.items()] + [("Picture shown", f"{fmt(sm.get('picture_viewing_s'), '{:.0f}')} s")],
-             "neon_pipeline.py · label_phases()")
+    print("  stage 6-7 ...")
+    # ---- 6 phases
+    S = B.stage("phases", "6 Phases", "Only fixations while the picture was on screen count.")
+    B.sub(S, "Is the picture on screen?", "Inside the detected frame, the fraction of dark pixels ('ink') is ~0 for "
+          "an empty frame and clearly higher with the drawing. Smoothed over 0.3 s and thresholded.",
+          img=B.img(ink_chart(d)),
+          code=code("Ink → picture on/off", "neon_pipeline.py · label_phases()",
+                    ("neon_pipeline.py", "sm = pd.Series(ink)", "pic_on = sm")))
+    B.sub(S, "Every fixation labelled", "Fixations during a dot get the dot's kind; the rest picture or blank.",
+          img=B.img(st.s6(-1)[0]), stats=[(k.capitalize(), str(v)) for k, v in d.fm.phase.value_counts().items()])
 
+    # ---- 7 objects
+    S = B.stage("aoi", "7 Objects", "From a position on the picture to an object and content units.")
+    B.sub(S, "15 outlines that overlap", "The objects are drawn by hand. Many overlap: the plate lies on the woman, "
+          "the jar inside the cupboard.", img=B.img(overlap_image(d)))
+    B.sub(S, "Smallest wins", "Where outlines overlap, the smaller object wins – a fixation on the plate in her "
+          "hands is 'Plate', not 'Woman'.", img=B.img(winner_map(d)),
+          code=code("Smallest first", "neon_pipeline.py · assign_aois()",
+                    ("neon_pipeline.py", "names = sorted(masks15", "names = sorted(masks15"),
+                    ("neon_pipeline.py", "hit = next(", "hit = next(")))
+    pimg, pz = padding_map(d)
+    B.sub(S, "Padding = accuracy", f"A fixation just outside every outline still counts for the nearest object if it "
+          f"is within the gaze accuracy ({fmt(sm.get('aoi_padding_deg'))}° = {d.pad_px:.0f} px). Beyond that: background.",
+          img=B.img(pimg), stats=[("Padding zone", f"{pz * 100:.0f}% of the picture")],
+          code=code("Nearest object within the padding", "neon_pipeline.py · assign_aois()",
+                    ("neon_pipeline.py", "near = min(names", "labels.append(near if d")))
+    civ = ciu_variant_images(d)
+    if civ:
+        B.sub(S, "Content units (CIUs)", "The 23 CIUs include 8 actions, each the union of its objects. A fixation "
+              "gets every CIU it falls in, plus every CIU containing its object (so padded fixations get them too). "
+              "Pick one.", variants=[(n, B.img(im)) for n, im in civ],
+              code=code("CIUs follow the object", "neon_pipeline.py · assign_aois()",
+                        ("neon_pipeline.py", "got = {n for n", "got = {n for n")))
     cnt = fa.aoi.value_counts()
     cnt = cnt[[c in d.masks for c in cnt.index]]
     bars = "".join(f"<span>{esc(n)}</span><i style='width:{100 * v / cnt.max():.0f}%;background:rgb{colour(n)[::-1]}'></i><em>{v}</em>"
                    for n, v in cnt.items())
-    deck.add("Step 7", "Which object was looked at?",
-             "Each fixation is matched to one of 15 objects. Where outlines overlap, the smaller object wins; "
-             "a fixation just outside an outline still counts if it's within the gaze accuracy.",
-             T([("On the picture", Deck.image(aoi_overview(d), "fixations by object")),
-                ("Counts", f'<div class="bars">{bars}</div>'),
-                ("Code", code_block("Smallest object wins; padding = accuracy; CIUs follow the object (also when padded)",
-                                    "neon_pipeline.py · assign_aois()",
-                                    ("neon_pipeline.py", "names = sorted(masks15", "names = sorted(masks15"),
-                                    ("neon_pipeline.py", "hit = next(", "labels.append(near if d"),
-                                    ("neon_pipeline.py", "got = {n for n", "got = {n for n")))]),
-             [f"Padding = accuracy: {fmt(sm.get('aoi_padding_deg'))}° ({fmt(sm.get('aoi_padding_px'), '{:.0f}')} px)",
-              "Each fixation also gets the 23 content units (CIUs) it belongs to, e.g. Boy → “Boy taking cookie”"],
-             [("Most looked at", esc(cnt.index[0]) if len(cnt) else "–"), ("Objects seen", f"{len(cnt)} of 15")],
-             "neon_pipeline.py · assign_aois()")
+    B.sub(S, "The result", "Every picture fixation with its object.",
+          variants=[("On the picture", B.img(aoi_overview(d))), ("Counts", None)], html_=f'<div class="bars">{bars}</div>')
 
-    if mn is not None and len(mn) and d.words is not None:
-        by_t = {round(r.start_s, 2): (k, r) for k, r in enumerate(mn.itertuples())}
-        words = []
-        for w in d.words.itertuples():
-            hit = by_t.get(round(w.start_s, 2))
-            if hit:
-                k, r = hit
-                words.append(f'<mark class="{"y" if r.looked_in_window else "n"}" data-k="{k}" '
-                             f'title="{esc(r.named_aoi)}">{esc(w.word)}</mark>')
-            else:
-                words.append(esc(w.word))
-        imgs = "".join(f'<img src="{jpg(st.s8(k)[0], 1000, 75)}"{" hidden" if k else ""} alt="mention {k + 1}">'
-                       for k in range(len(mn)))
-        vis = (f'<div class="speech"><div><div class="legend"><span class="y">looked at it just before</span>'
-               f'<span class="n">didn\'t</span></div><div class="transcript">{" ".join(words)}</div></div>'
-               f'<div class="mimg">{imgs}</div></div>')
-        deck.add("Step 8", "What was said, and where they were looking",
-                 "Whisper writes down every word with its time. Click a highlighted word to see what the person "
-                 "looked at in the second before saying it.",
-                 T([("Transcript", vis),
-                    ("Code", code_block("'cookie jar' names the jar; only words while the picture is up; span capped at 5 s",
-                                        "align_speech.py · align()",
-                                        ("align_speech.py", "nxt = toks", "named = \"\""),
-                                        ("align_speech.py", "# instructions / chat", "named = \"\""),
-                                        ("align_speech.py", "since = ", "since = "),
-                                        ("align_speech.py", "\"eye_voice_span_ms\": round", "\"eye_voice_span_ms\": round")))]),
-                 ["Object words are picked out (“boy”, “jar”, “water” …)",
-                  "Green dots on the right: fixations on the named object",
-                  "<b>Eye-voice span</b>: how long before the word they last looked at it"],
-                 [("Object words", f"{len(mn)}"), ("Looked just before", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%"),
-                  ("Eye-voice span", f"{fmt(getf('eye_voice_span_median_ms'), '{:.0f}')} ms")],
-                 "align_speech.py · transcribe() · align()")
+    print("  stage 8-9 ...")
+    # ---- 8 speech
+    S = B.stage("speech", "8 Speech", "Which object words were said, and was the object looked at first?")
+    if mn is not None and d.words is not None:
+        tr, imgs = transcript_html(d, st)
+        legend = ('<div class="legend"><span class="y">named, looked at just before</span><span class="n">named, not '
+                  'looked at</span><span class="c">modifier (cookie <u>jar</u>)</span><span class="o">before / after the picture</span></div>')
+        B.sub(S, "Transcript on the gaze clock", "Whisper transcribes the audio with a time for every word; audio and "
+              "video share the glasses' clock, so each word gets a gaze time. Object words are picked out. "
+              "<b>Click a highlighted word.</b>",
+              html_=f'<div class="speech"><div>{legend}<div class="transcript">{tr}</div></div><div class="mimg">{imgs}</div></div>',
+              code=code("Which words count", "align_speech.py · align()",
+                        ("align_speech.py", "nxt = toks", "named = \"\""),
+                        ("align_speech.py", "# instructions / chat", "named = \"\"")))
+        B.sub(S, "Eye-voice span", "How long before naming an object the person last started looking at it "
+              "(only if within 5 s).", img=B.img(evs_hist(d)),
+              stats=[("Median", f"{fmt(getf('eye_voice_span_median_ms'), '{:.0f}')} ms"),
+                     ("Looked in the second before", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%")],
+              code=code("Bounded span", "align_speech.py · align()",
+                        ("align_speech.py", "since = ", "since = "),
+                        ("align_speech.py", "\"eye_voice_span_ms\": round", "\"eye_voice_span_ms\": round")))
 
-    opts = []
-    for lab, fn in (("Gaze vs speech graph", "graphs.png"), ("Heatmap", "heatmap.png")):
-        p = d.res / fn
-        if p.exists():
-            opts.append((lab, Deck.image(cv2.imread(str(p)), lab)))
-    if opts:
-        opts.append(("Code", code_block("The same graph measures for the looking order and the speaking order (Ng et al. 2021)",
-                                        "features.py · graph_features()",
-                                        ("features.py", "steps = np.hypot", 'out["quadrant_cross_ratio"]'))))
-        deck.add("Step 9", "Looking order vs speaking order",
-                 "The objects become points on the picture, linked in the order they were looked at (left) and "
-                 "named (right), following Ng et al. (2021). The heatmap shows where the time went.",
-                 T(opts),
-                 ["Bigger circle = more often", "Thicker line = that pair followed each other more often",
-                  "Green ring = first, red ring = last"],
-                 [("Path (gaze)", f"{fmt(getf('gaze_total_path_px'), '{:,.0f}')} px"),
-                  ("Path (speech)", f"{fmt(getf('speech_total_path_px'), '{:,.0f}')} px"),
-                  ("Unique (gaze)", f"{fmt(getf('gaze_unique_nodes'), '{:.0f}')}"),
-                  ("Unique (speech)", f"{fmt(getf('speech_unique_nodes'), '{:.0f}')}")],
-                 "features.py · graph_features() · draw_graph() · heatmap()")
+    # ---- 9 graphs
+    S = B.stage("graphs", "9 Graphs", "Ng et al. (2021)'s spatio-semantic graph – built twice: from looking and from speaking.")
+    gseq = [a for a in fa.aoi if a in d.masks]
+    vseq = [a for k, a in enumerate(gseq) if k == 0 or a != gseq[k - 1]]
+    sseq = [a for a in (mn.sort_values("onset_ns").named_aoi if mn is not None else []) if a in d.masks]
+    B.sub(S, "Two sequences", "The same objects, in two orders: the order they were <b>looked at</b> (fixations on "
+          "objects, then merged into visits) and the order they were <b>named</b>.",
+          html_=(f'<div class="seqs"><h4>Looked at – fixations ({len(gseq)})</h4><div>{chips(gseq, 45)}</div>'
+                 f'<h4>Looked at – visits ({len(vseq)})</h4><div>{chips(vseq, 45)}</div>'
+                 f'<h4>Named ({len(sseq)})</h4><div>{chips(sseq, 60)}</div></div>'))
+    gp = d.res / "graphs.png"
+    if gp.exists():
+        B.sub(S, "Draw them as graphs", "Objects are nodes at fixed places; consecutive items are joined. Bigger = "
+              "more often, thicker = that pair followed each other more often, green ring = first, red = last.",
+              img=B.img(cv2.imread(str(gp)), 1600, 78))
+    rows = [("nodes", "items in the sequence"), ("unique_nodes", "different objects"),
+            ("total_path_px", "summed distance travelled"), ("path_per_unique_node", "path ÷ unique objects"),
+            ("cycles", "returns to an object already visited"), ("self_cycles", "same object twice in a row"),
+            ("quadrant_cross_ratio", "jumps between picture quarters ÷ within")]
+    tbl = "".join(f"<tr><td>{esc(k)}</td><td>{esc(v)}</td><td>{fmt(getf('gaze_' + k), '{:,.4g}')}</td>"
+                  f"<td>{fmt(getf('speech_' + k), '{:,.4g}')}</td></tr>" for k, v in rows)
+    B.sub(S, "The numbers", "Ng et al.'s features, for both sequences – one row per participant in features.csv.",
+          html_=f'<table class="files feat"><tr><th>feature</th><th>meaning</th><th>gaze</th><th>speech</th></tr>{tbl}</table>',
+          code=code("Graph features", "features.py · graph_features()",
+                    ("features.py", "steps = np.hypot", 'out["quadrant_cross_ratio"]')))
+    hp = d.res / "heatmap.png"
+    if hp.exists():
+        B.sub(S, "Where the time went", "Fixation density weighted by duration, smoothed by 1°.",
+              img=B.img(cv2.imread(str(hp)), 1400, 78))
 
-    deck.add("Explore", "Click around the data",
-             "Replay the whole viewing, fixation by fixation, with what was being said at the time.",
-             explore(d),
-             ["<b>Play</b> or drag the slider to replay the scanpath",
-              "<b>Click a dot</b>: time, duration, object, CIUs, and how far the correction moved it",
-              "<b>Click anywhere</b> on the picture: which object and CIUs that spot belongs to",
-              "Dot size = fixation duration, colour = object"])
-
-    files = [("fixations_aoi.csv", "Every fixation: where on the picture, how long, which object and CIUs"),
-             ("features.csv", "One row of numbers per participant for the statistics"),
+    # ---- explore + result
+    S = B.stage("explore", "Explore", "Click around the data yourself.")
+    B.sub(S, "Replay and click", "<b>Play</b> or drag to replay the viewing with the words being said. <b>Click a "
+          "dot</b> for its details; <b>click anywhere</b> to see which object and CIUs that spot belongs to.",
+          html_=explore(d))
+    S = B.stage("result", "Result", "What comes out.")
+    files = [("fixations_aoi.csv", "Every fixation: position (corrected + raw), duration, object, CIUs"),
+             ("features.csv", "One row per participant: graph features, accuracy, eye-voice span"),
              ("mentions.csv", "Every object word: looked at before? eye-voice span"),
-             ("summary.json", "Quality: picture found, accuracy, slippage"),
-             ("graphs.png · heatmap.png", "The figures"),
-             ("words.csv", "The transcript (edit it to fix mistakes)")]
-    tbl = "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in files)
-    deck.add("Result", "What comes out",
-             f"Everything lands in <code>results/{esc(pid)}/</code>. One double-click "
-             f"(<code>Process participant.command</code>) produces all of it.",
-             f'<table class="files">{tbl}</table>',
-             ["Raw and corrected positions are both kept", "Each result records the code version that made it"])
+             ("summary.json", "Quality: picture found, accuracy, slippage, code version"),
+             ("graphs.png · heatmap.png", "The figures"), ("words.csv", "The transcript (edit to fix mistakes)")]
+    B.sub(S, "Files per participant", f"All in results/{esc(pid)}/ – produced by one double-click.",
+          html_='<table class="files">' + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in files) + "</table>")
 
-    deck.write(out, f"Cookie Theft eye tracking · pipeline demo · {pid}")
+    B.write(out, f"Cookie Theft eye tracking · pipeline, step by step · {pid}")
     return out
+
+
+PAGE = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline walkthrough</title>
+<style>
+:root{--bg:#f5f4f1;--card:#fff;--ink:#1c1c1e;--muted:#6b6b70;--line:#e2e0db;--accent:#2f6fde;--soft:#eaf1fd;
+--good:#1f8a4c;--bad:#c2412d;--shadow:0 1px 2px rgba(0,0,0,.04),0 8px 28px rgba(0,0,0,.06)}
+@media (prefers-color-scheme:dark){:root{--bg:#141415;--card:#1e1e20;--ink:#f1f1f1;--muted:#a0a0a6;--line:#323235;
+--accent:#5b93f0;--soft:#1f2a3d;--shadow:none}}
+*{box-sizing:border-box}[hidden]{display:none!important}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;
+display:grid;grid-template-rows:auto auto 1fr auto;height:100vh;overflow:hidden}
+header{display:flex;align-items:center;gap:14px;padding:12px 20px 6px}header h1{font-size:14px;margin:0;font-weight:600}
+.tabs{display:flex;gap:6px;padding:6px 20px 10px;overflow-x:auto;scrollbar-width:none}
+.tab{flex:none;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:6px 13px;
+font:600 13px/1 inherit;cursor:pointer}.tab.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.tab.done{color:var(--ink)}
+main{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:18px;padding:0 20px}
+.stage{min-height:0;display:flex;flex-direction:column;gap:10px}
+.viz{flex:1;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);
+display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto;position:relative}
+.viz img.main{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;display:block}
+.strip{display:flex;gap:8px;align-items:center;overflow-x:auto;padding:2px}
+.strip span{color:var(--muted);font-size:12px;margin-right:4px;flex:none}
+.th{flex:none;border:2px solid transparent;border-radius:8px;padding:0;background:none;cursor:pointer;position:relative}
+.th img{display:block;width:92px;border-radius:6px}.th em{position:absolute;bottom:3px;right:5px;font:600 10px/1 inherit;
+color:#fff;text-shadow:0 0 3px #000;font-style:normal}.th.on{border-color:var(--accent)}
+.vars{display:flex;flex-wrap:wrap;gap:6px}.var{border:1px solid var(--line);background:var(--card);color:var(--ink);
+border-radius:999px;padding:5px 12px;font:13px/1.2 inherit;cursor:pointer}.var.on{background:var(--soft);border-color:var(--accent);color:var(--accent);font-weight:600}
+aside{min-height:0;overflow:auto;padding:2px 2px 10px}
+.kicker{color:var(--accent);font:700 12px/1 inherit;letter-spacing:.08em;text-transform:uppercase}
+aside h2{font-size:24px;line-height:1.2;margin:6px 0 4px}.intro{color:var(--muted);margin:0 0 12px}
+.subs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.subs li{border-radius:10px;border:1px solid transparent}
+.subs button{all:unset;display:flex;gap:10px;align-items:center;width:100%;padding:8px 10px;cursor:pointer;border-radius:10px}
+.subs button:focus-visible{outline:2px solid var(--accent)}
+.subs .n{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 12px/1 inherit;
+background:var(--line);color:var(--muted)}.subs li.on{background:var(--card);border-color:var(--line);box-shadow:var(--shadow)}
+.subs li.on .n{background:var(--accent);color:#fff}.subs li.seen .n{background:var(--soft);color:var(--accent)}
+.subs .t{font-weight:600}.body{padding:0 12px 12px 42px}.body p{margin:4px 0 8px}
+.note{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.stat span{color:var(--muted);font-size:12px}
+details{margin-top:8px}summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13px}
+.codecap{margin:8px 0 6px}.codecap b{display:block;font-size:13px}.codecap span{color:var(--muted);font:11px ui-monospace,Menlo,monospace}
+.codeblock{margin:0;background:#101217;color:#e8e6e3;border-radius:10px;padding:12px 14px;overflow:auto;
+font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;max-height:340px}
+.tk{color:#ff7ab2}.ts{color:#ffa657}.tc{color:#7f8c98;font-style:italic}.tn{color:#d2a8ff}.tf{color:#79c0ff}
+footer{display:flex;align-items:center;gap:12px;padding:10px 20px 14px}
+.nav{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:10px 20px;font:600 14px/1 inherit;cursor:pointer}
+.nav.primary{background:var(--accent);border-color:var(--accent);color:#fff}.nav:disabled{opacity:.35;cursor:default}
+.pos{flex:1;text-align:center;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.pbar{height:3px;background:var(--line);border-radius:2px;margin-top:6px;overflow:hidden}.pbar i{display:block;height:100%;background:var(--accent)}
+.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%;max-width:860px}
+.fl{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px}.fl b{display:block}.fl span{color:var(--muted);font-size:13px}
+.big{font-size:56px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--accent)}
+.bars{width:100%;max-width:720px;display:grid;grid-template-columns:110px 1fr 40px;gap:6px 12px;align-items:center;font-size:14px}
+.bars i{display:block;height:14px;border-radius:7px}.bars em{font-style:normal;color:var(--muted);text-align:right}
+.files{width:100%;max-width:820px;border-collapse:collapse;font-size:14px}.files td,.files th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.files td:first-child{font:12.5px ui-monospace,Menlo,monospace;white-space:nowrap}.feat td:nth-child(n+3){font-variant-numeric:tabular-nums;text-align:right}
+table.mat{border-collapse:collapse;margin:6px 0;font:12px ui-monospace,Menlo,monospace}table.mat td{padding:2px 8px;border:1px solid var(--line);text-align:right}
+.speech{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:14px;width:100%;height:100%;align-items:center}
+.transcript{max-height:calc(100vh - 290px);overflow:auto;font-size:15.5px;line-height:1.9;padding:4px 6px}
+.transcript mark{border-radius:5px;padding:1px 5px;cursor:pointer;color:inherit}
+.transcript mark.y{background:color-mix(in srgb,var(--good) 24%,transparent)}.transcript mark.n{background:color-mix(in srgb,var(--bad) 22%,transparent)}
+.transcript mark.sel{outline:2px solid var(--accent)}.transcript .cmp{text-decoration:line-through;color:var(--muted)}
+.transcript .out{color:var(--muted);text-decoration:underline dotted}.transcript .dim{color:var(--muted)}
+.mimg img{max-width:100%;max-height:calc(100vh - 290px);border-radius:8px;display:block;margin:auto}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:2px 6px 6px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.legend .y::before{background:var(--good)}.legend .n::before{background:var(--bad)}.legend .c::before{background:var(--line)}.legend .o::before{border:1px dotted var(--muted)}
+.seqs{width:100%;max-width:900px}.seqs h4{margin:10px 0 6px;font-size:13px;color:var(--muted)}
+.chip{display:inline-block;margin:2px 3px;padding:2px 8px;border-radius:999px;font-size:12px;background:color-mix(in srgb,var(--c) 22%,transparent);border:1px solid color-mix(in srgb,var(--c) 55%,transparent)}
+.more{color:var(--muted);font-size:12px;margin-left:4px}
+.explore{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px;width:100%;align-items:start}
+.xmain{display:flex;flex-direction:column;gap:8px;min-width:0}#xsvg{width:100%;height:auto;max-height:calc(100vh - 330px);border-radius:8px;cursor:crosshair;background:#fff}
+.xbar{display:flex;align-items:center;gap:12px}.xbar input{flex:1;accent-color:var(--accent)}.cl{color:var(--muted);font-size:12px;min-width:60px;text-align:right}
+.pp{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.xsub{min-height:24px;font-size:14px;color:var(--muted);text-align:center}.xsub b{color:var(--ink)}
+.xinfo{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px}
+.xinfo h3{margin:0 0 6px;font-size:15px}.xinfo .muted{color:var(--muted)}.xinfo dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:6px 0}
+.xinfo dt{color:var(--muted)}.xinfo dd{margin:0}.xinfo .chip{background:var(--card);border-color:var(--line)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:1000px){body{overflow:auto;height:auto;display:block}main{grid-template-columns:1fr}.viz{min-height:60vh}.speech,.explore{grid-template-columns:1fr}.flow{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<header><h1>%%TITLE%%</h1></header>
+<nav class="tabs" id="tabs" aria-label="Stages"></nav>
+<main><section class="stage"><div class="viz" id="viz"></div><div id="ctrl"></div></section><aside id="side"></aside></main>
+<footer><button class="nav" id="back">← Back</button><div class="pos"><span id="pos"></span><div class="pbar"><i id="pbar"></i></div></div>
+<button class="nav primary" id="next">Next →</button></footer>
+<script id="data" type="application/json">%%DATA%%</script>
+<script>
+(()=>{const D=JSON.parse(document.getElementById('data').textContent),I=D.imgs,S=D.stages;
+const flat=[];S.forEach((s,i)=>s.subs.forEach((_,j)=>flat.push([i,j])));
+let si=0,sj=0,fr=Math.floor((S[1].frames?S[1].frames.labels.length:1)/2),vsel={},seen=new Set();
+const $=id=>document.getElementById(id),tabs=$('tabs'),viz=$('viz'),ctrl=$('ctrl'),side=$('side');
+S.forEach((s,i)=>{const b=document.createElement('button');b.className='tab';b.textContent=s.title;b.onclick=()=>go(i,0);tabs.appendChild(b)});
+function render(){const s=S[si],u=s.subs[sj];seen.add(si+'.'+sj);
+ [...tabs.children].forEach((b,i)=>{b.classList.toggle('on',i===si);b.classList.toggle('done',S[i].subs.every((_,j)=>seen.has(i+'.'+j)))});
+ tabs.children[si].scrollIntoView({block:'nearest',inline:'nearest'});
+ // visual
+ viz.innerHTML='';ctrl.innerHTML='';const key=si+'.'+sj;
+ let img=null;
+ if(u.var){const v=vsel[key]||0;const [lab,id]=u.var[v];
+  const bar=document.createElement('div');bar.className='vars';
+  u.var.forEach(([l],k)=>{const b=document.createElement('button');b.className='var'+(k===v?' on':'');b.textContent=l;
+   b.onclick=()=>{vsel[key]=k;render()};bar.appendChild(b)});ctrl.appendChild(bar);
+  if(id)img=I[id];else if(u.html)viz.innerHTML=u.html}
+ else if(u.pf){img=I[u.pf[Math.min(fr,u.pf.length-1)]]}
+ else if(u.img){img=I[u.img]}
+ else if(u.html){viz.innerHTML=u.html}
+ if(img){const im=document.createElement('img');im.className='main';im.src=img;im.alt=u.title;viz.appendChild(im)}
+ if(u.pf&&s.frames){const st=document.createElement('div');st.className='strip';st.innerHTML='<span>Frame:</span>';
+  s.frames.thumbs.forEach((t,k)=>{const b=document.createElement('button');b.className='th'+(k===fr?' on':'');
+   b.innerHTML='<img src="'+I[t]+'" alt=""><em>'+s.frames.labels[k]+'</em>';b.title='Show frame at '+s.frames.labels[k];
+   b.onclick=()=>{fr=k;render()};st.appendChild(b)});ctrl.appendChild(st)}
+ wire();
+ // side
+ const stats=u.stats.length?'<div class="stats">'+u.stats.map(([l,v])=>'<div class="stat"><b>'+v+'</b><span>'+l+'</span></div>').join('')+'</div>':'';
+ const note=u.npf?'<div class="note">'+u.npf[Math.min(fr,u.npf.length-1)]+'</div>':'';
+ const code=u.code?'<details'+(window._codeOpen?' open':'')+'><summary>Show the code</summary>'+u.code+'</details>':'';
+ side.innerHTML='<div class="kicker">Stage '+(si+1)+' of '+S.length+'</div><h2>'+s.title+'</h2><p class="intro">'+s.intro+'</p><ol class="subs">'+
+  s.subs.map((x,j)=>'<li class="'+(j===sj?'on':'')+(seen.has(si+'.'+j)&&j!==sj?' seen':'')+'"><button data-j="'+j+'"><span class="n">'+(j+1)+'</span><span class="t">'+x.title+'</span></button>'+
+  (j===sj?'<div class="body"><p>'+x.text+'</p>'+note+stats+code+'</div>':'')+'</li>').join('')+'</ol>';
+ side.querySelectorAll('.subs button').forEach(b=>b.onclick=()=>go(si,+b.dataset.j));
+ const dt=side.querySelector('details');if(dt)dt.ontoggle=()=>{window._codeOpen=dt.open};
+ const k=flat.findIndex(([a,b])=>a===si&&b===sj);$('pos').textContent=s.title+' · step '+(sj+1)+' of '+s.subs.length;
+ $('pbar').style.width=((k+1)/flat.length*100)+'%';$('back').disabled=k===0;$('next').disabled=k===flat.length-1;
+ try{history.replaceState(null,'','#'+(si+1)+'.'+(sj+1))}catch(e){}}
+function go(i,j){si=i;sj=j;render()}
+function step(d){const k=flat.findIndex(([a,b])=>a===si&&b===sj)+d;if(k>=0&&k<flat.length){[si,sj]=flat[k];render()}}
+$('back').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
+ if(e.key==='ArrowRight'){e.preventDefault();step(1)}if(e.key==='ArrowLeft'){e.preventDefault();step(-1)}
+ if(e.key==='ArrowDown'&&si<S.length-1){e.preventDefault();go(si+1,0)}if(e.key==='ArrowUp'&&si>0){e.preventDefault();go(si-1,0)}
+ const fs=S[si].frames;if(fs&&S[si].subs[sj].pf){if(e.key==='.'){fr=Math.min(fr+1,fs.labels.length-1);render()}if(e.key===','){fr=Math.max(fr-1,0);render()}}});
+function wire(){viz.querySelectorAll('.speech').forEach(sp=>{const m=[...sp.querySelectorAll('mark')],im=[...sp.querySelectorAll('.mimg img')];
+ m.forEach(x=>x.onclick=()=>{m.forEach(y=>y.classList.remove('sel'));x.classList.add('sel');im.forEach((y,q)=>y.hidden=q!==+x.dataset.k)})});
+ const X=viz.querySelector('#xdata');if(X)explore(JSON.parse(X.textContent))}
+const h=location.hash.slice(1).split('.').map(Number);if(h.length===2&&S[h[0]-1]&&S[h[0]-1].subs[h[1]-1]){si=h[0]-1;sj=h[1]-1}
+render()})();
+function explore(D){const NS='http://www.w3.org/2000/svg',svg=document.getElementById('xsvg'),info=document.getElementById('xinfo'),
+ rng=document.getElementById('xt'),tl=document.getElementById('xtime'),sub=document.getElementById('xsub'),pb=document.getElementById('xplay');
+ const el=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e};
+ svg.appendChild(el('image',{href:D.pic,x:0,y:0,width:D.W,height:D.H,opacity:.55}));
+ const path=el('polyline',{fill:'none',stroke:'#444','stroke-width':1.2,'stroke-opacity':.55});svg.appendChild(path);
+ const ring=el('circle',{r:0,fill:'none',stroke:'#111','stroke-width':2.5,'stroke-dasharray':'5 4'});
+ const probe=el('circle',{r:0,fill:'none',stroke:'#2f6fde','stroke-width':2.5});
+ const raw=el('line',{stroke:'#c2412d','stroke-width':2,'stroke-dasharray':'3 3'});
+ const dots=D.fix.map((f,i)=>{const c=el('circle',{cx:f.x,cy:f.y,r:Math.max(3,Math.sqrt(f.d)/2.2),fill:D.cols[f.a]||'#999',
+  stroke:'#fff','stroke-width':1.2,'fill-opacity':.9});c.style.cursor='pointer';
+  c.addEventListener('click',ev=>{ev.stopPropagation();pick(i)});svg.appendChild(c);return c});
+ [raw,ring,probe].forEach(e=>svg.appendChild(e));
+ const end=D.end;let T=end,play=false,timer=null;
+ const maps={};const load=(k,src)=>new Promise(r=>{const im=new Image();im.onload=()=>{const cv=document.createElement('canvas');
+  cv.width=D.W;cv.height=D.H;const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(im,0,0);maps[k]=cx;r()};im.src=src});
+ load('o',D.objmap);load('c',D.ciumap);
+ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const chips=s=>s?s.split(';').filter(Boolean).map(x=>'<span class="chip">'+esc(x)+'</span>').join(''):'<span class="muted">none</span>';
+ function setT(t){T=Math.max(0,Math.min(end,t));rng.value=Math.round(T/end*1000);tl.textContent=T.toFixed(1)+' s';
+  const pts=[];D.fix.forEach((f,i)=>{const on=f.t<=T;dots[i].style.display=on?'':'none';if(on)pts.push(f.x+','+f.y)});
+  path.setAttribute('points',pts.slice(-25).join(' '));
+  const near=D.words.filter(w=>w.t>T-2.2&&w.t<=T+0.3);sub.innerHTML=near.map(w=>w.m?'<b>'+esc(w.w)+'</b>':esc(w.w)).join(' ')||'&nbsp;'}
+ function pick(i){const f=D.fix[i];ring.setAttribute('cx',f.x);ring.setAttribute('cy',f.y);ring.setAttribute('r',D.pad);probe.setAttribute('r',0);
+  if(f.rx!=null){raw.setAttribute('x1',f.rx);raw.setAttribute('y1',f.ry);raw.setAttribute('x2',f.x);raw.setAttribute('y2',f.y)}
+  const moved=f.rx!=null?Math.hypot(f.x-f.rx,f.y-f.ry):null;
+  const why=f.dist===0?'inside the outline':(f.dist!=null&&f.dist<=D.pad?f.dist.toFixed(0)+' px outside, within the padding':'not on any object');
+  info.innerHTML='<h3>Fixation '+(i+1)+' of '+D.fix.length+'</h3><dl><dt>Time</dt><dd>'+f.t.toFixed(1)+' s</dd><dt>Duration</dt><dd>'+f.d+' ms</dd>'+
+  '<dt>Object</dt><dd><b>'+esc(f.a)+'</b></dd><dt>Why</dt><dd>'+why+'</dd>'+(moved!=null?'<dt>Correction</dt><dd>moved '+moved.toFixed(0)+' px (red dashes = raw)</dd>':'')+
+  '</dl><div class="muted">CIUs</div>'+chips(f.c)+'<p class="muted">Dashed circle = padding ('+D.pad.toFixed(0)+' px).</p>'}
+ svg.addEventListener('click',ev=>{const p=svg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;const q=p.matrixTransform(svg.getScreenCTM().inverse());
+  const x=Math.round(q.x),y=Math.round(q.y);if(x<0||y<0||x>=D.W||y>=D.H||!maps.o)return;
+  const o=maps.o.getImageData(x,y,1,1).data[0],cd=maps.c.getImageData(x,y,1,1).data,bits=cd[2]|(cd[1]<<8)|(cd[0]<<16);
+  const cius=D.c23.filter((n,k)=>bits&(1<<k));probe.setAttribute('cx',x);probe.setAttribute('cy',y);probe.setAttribute('r',9);
+  ring.setAttribute('r',0);raw.setAttribute('x1',0);raw.setAttribute('x2',0);raw.setAttribute('y1',0);raw.setAttribute('y2',0);
+  const here=D.fix.filter(f=>Math.hypot(f.x-x,f.y-y)<=D.pad).length;
+  info.innerHTML='<h3>This spot ('+x+', '+y+')</h3><dl><dt>Object</dt><dd><b>'+(o?esc(D.objs[o-1]):'none (background)')+'</b></dd>'+
+  '<dt>Fixations</dt><dd>'+here+' within '+D.pad.toFixed(0)+' px</dd></dl><div class="muted">CIUs at this spot</div>'+chips(cius.join(';'))+
+  '<p class="muted">Where outlines overlap, the smallest object wins, exactly as in the analysis.</p>'});
+ rng.oninput=()=>{play=false;pb.textContent='▶';setT(rng.value/1000*end)};
+ pb.onclick=()=>{play=!play;pb.textContent=play?'❚❚':'▶';if(play){if(T>=end)setT(0);clearInterval(timer);
+  timer=setInterval(()=>{if(!play)return clearInterval(timer);setT(T+0.25);if(T>=end){play=false;pb.textContent='▶'}},50)}};
+ setT(end)}
+</script></body></html>"""
 
 
 def main():
