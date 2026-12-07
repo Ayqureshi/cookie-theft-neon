@@ -1,34 +1,25 @@
 """
-pipeline_demo.py - step through the whole processing pipeline on one participant, for demos.
+pipeline_demo.py - a click-through presentation of the whole pipeline on one participant.
 
     python tools/pipeline_demo.py --rec data/P01 --results results/P01
 
-Shows the REAL intermediate results of a processed recording, one step at a time (Back / Next,
-or click a step on the left). Steps 1-3 re-run the frame-level code live on the frame you pick
-with the slider, so you can scrub through the recording and watch the picture being found.
-Run neon_pipeline.py (and align_speech.py, features.py) on the recording first.
+Builds ONE self-contained page, results/<PID>/demo.html (all images inside it, works offline on
+any computer), and opens it in the browser. Next / Back or the arrow keys walk through:
 
-    0 Inputs           raw scene frame + Neon gaze
-    1 Find picture     border candidates in the undistorted frame, the one chosen
-    2 Undistort        why: straight edges are curved in the raw wide-angle image
-    3 Homography       frame -> picture coordinates; the frame warped flat onto the picture
-    4 Accuracy         gaze around each calibration / validation dot, error in degrees
-    5 Correction       raw vs corrected gaze at the dots
-    6 Phases           timeline: calibration / validation / picture / blank
-    7 AOIs             each fixation, its object, padding and CIUs
-    8 Speech           each object word, what was looked at in the second before
-    9 Features         gaze vs speech graphs, heatmap, feature numbers
+    overview -> inputs -> find the picture -> undistort -> video to picture -> accuracy and
+    correction -> phases -> objects (AOIs) -> speech -> graphs and heatmap -> outputs
+
+Everything shown is the participant's REAL intermediate data. Run neon_pipeline.py (and
+align_speech.py, features.py) on the recording first. The page contains participant data and the
+Cookie Theft picture: keep it local, don't upload it.
 """
-import argparse, json, sys
+import argparse, base64, html, json, sys, webbrowser
 from pathlib import Path
-import tkinter as tk
-from tkinter import ttk
 
 import av
 import cv2
 import numpy as np
 import pandas as pd
-from PIL import Image, ImageTk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import neon_pipeline as npl                                   # noqa: E402
@@ -385,7 +376,8 @@ class Steps:
             cv2.line(img, (x, 225), (x, 240), (0, 0, 0), 2)
             text(img, f"{s}s", (x - 15, 265), 0.6)
         x = X(d.rec["frame_ts"][i])
-        cv2.line(img, (x, 100), (x, 480), (0, 0, 255), 3)
+        if i >= 0:
+            cv2.line(img, (x, 100), (x, 480), (0, 0, 255), 3)
         counts = d.fm.phase.value_counts().to_dict()
         return img, (
             "STEP 6 - WHAT WAS ON SCREEN WHEN?\n\n"
@@ -519,185 +511,385 @@ class Steps:
             "Code: features.py  graph_features(), aoi_features(), draw_graph(), heatmap()")
 
 
-STEP_DEFS = [  # (title, method, slider: 'frame' | 'fixation' | 'mention' | 'toggle' | None)
-    ("0  Inputs", "s0", "frame"),
-    ("1  Find the picture", "s1", "frame"),
-    ("2  Undistort", "s2", "frame"),
-    ("3  Video -> picture", "s3", "frame"),
-    ("4  Accuracy at the dots", "s4", None),
-    ("5  Gaze correction", "s5", None),
-    ("6  Phases", "s6", "frame"),
-    ("7  AOIs", "s7", "fixation"),
-    ("8  Speech", "s8", "mention"),
-    ("9  Graphs & heatmap", "s9", "toggle"),
-]
+# ============================================================================ the presentation
+def jpg(img, max_w=1400, q=80):
+    """BGR image -> data URI (JPEG), scaled down to max_w."""
+    h, w = img.shape[:2]
+    if w > max_w:
+        img = cv2.resize(img, (max_w, int(h * max_w / w)), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, q])
+    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
 
 
-# ============================================================================ GUI
-class App:
-    def __init__(self, root, data):
-        self.root, self.d, self.steps = root, data, Steps(data)
-        root.title(f"Pipeline demo - {data.res.name}")
-        root.geometry("1500x900")
-        self.step = 0
-        self.pos = {"frame": self._start_frame(), "fixation": 0, "mention": 0, "toggle": 0}
-        self.playing = False
-        self._build()
-        self.show()
+def esc(x):
+    return html.escape(str(x))
 
-    def _start_frame(self):
-        """A frame with the picture on screen, for a good first impression."""
-        on = self.d.summ.get("picture_on_ns")
-        if on:
-            return int(np.searchsorted(self.d.rec["frame_ts"], on)) + 150
-        return 0
 
-    def _build(self):
-        s = ttk.Style()
-        try:
-            s.theme_use("clam")
-        except tk.TclError:
-            pass
-        left = ttk.Frame(self.root, padding=8)
-        left.pack(side="left", fill="y")
-        ttk.Label(left, text="Steps", font=("Helvetica", 14, "bold")).pack(anchor="w")
-        self.lst = tk.Listbox(left, width=24, height=len(STEP_DEFS), font=("Helvetica", 13),
-                              activestyle="none", exportselection=False)
-        for t, _, _ in STEP_DEFS:
-            self.lst.insert("end", t)
-        self.lst.pack(fill="y", pady=6)
-        self.lst.bind("<<ListboxSelect>>", lambda e: self.go(self.lst.curselection()[0]))
-        nav = ttk.Frame(left)
-        nav.pack(fill="x", pady=6)
-        ttk.Button(nav, text="◀ Back", command=lambda: self.go(self.step - 1)).pack(side="left", expand=True)
-        ttk.Button(nav, text="Next ▶", command=lambda: self.go(self.step + 1)).pack(side="left", expand=True)
-        ttk.Label(left, text="Keys: ← → step\n, . frame   [ ] ±30 frames\nspace play",
-                  foreground="#666").pack(anchor="w", pady=10)
+def fmt(v, f="{:.2f}", none="–"):
+    try:
+        return none if v is None or (isinstance(v, float) and np.isnan(v)) else f.format(v)
+    except (TypeError, ValueError):
+        return esc(v)
 
-        mid = ttk.Frame(self.root, padding=(4, 8))
-        mid.pack(side="left", fill="both", expand=True)
-        self.title = ttk.Label(mid, text="", font=("Helvetica", 16, "bold"))
-        self.title.pack(anchor="w")
-        self.box = tk.Frame(mid, bg="#f4f4f4")
-        self.box.pack(fill="both", expand=True, pady=6)
-        self.box.pack_propagate(False)
-        self.view = tk.Label(self.box, bg="#f4f4f4")
-        self.view.pack(fill="both", expand=True)
-        sb = ttk.Frame(mid)
-        sb.pack(fill="x")
-        self.play_btn = ttk.Button(sb, text="▶ Play", width=8, command=self.toggle_play)
-        self.play_btn.pack(side="left")
-        self.slider = ttk.Scale(sb, from_=0, to=1, orient="horizontal", command=self._slid)
-        self.slider.pack(side="left", fill="x", expand=True, padx=8)
-        self.slabel = ttk.Label(sb, text="", width=22)
-        self.slabel.pack(side="left")
 
-        right = ttk.Frame(self.root, padding=8, width=430)
-        right.pack(side="right", fill="y")
-        right.pack_propagate(False)
-        self.txt = tk.Text(right, wrap="word", font=("Menlo", 12), relief="flat", bg="#fafafa",
-                           padx=10, pady=10)
-        self.txt.pack(fill="both", expand=True)
+class Deck:
+    """Collects slides and writes one HTML page."""
 
-        r = self.root
-        r.bind("<Right>", lambda e: self.go(self.step + 1))
-        r.bind("<Left>", lambda e: self.go(self.step - 1))
-        r.bind("<period>", lambda e: self.nudge(1))
-        r.bind("<comma>", lambda e: self.nudge(-1))
-        r.bind("<bracketright>", lambda e: self.nudge(30))
-        r.bind("<bracketleft>", lambda e: self.nudge(-30))
-        r.bind("<space>", lambda e: self.toggle_play())
-        self.box.bind("<Configure>", lambda e: self._paint())
+    def __init__(self):
+        self.slides = []
 
-    # ---- navigation
-    def kind(self):
-        return STEP_DEFS[self.step][2]
+    def add(self, kicker, title, lead, visual, points=(), stats=(), code=""):
+        self.slides.append(dict(kicker=kicker, title=title, lead=lead, visual=visual,
+                                points=list(points), stats=list(stats), code=code))
 
-    def maxpos(self, k):
-        return {"frame": len(self.d.frames) - 1,
-                "fixation": (len(self.d.fa) - 1) if self.d.fa is not None else 0,
-                "mention": (len(self.d.mentions) - 1) if self.d.mentions is not None else 0,
-                "toggle": 1}.get(k, 0)
+    # ---- visual blocks
+    @staticmethod
+    def image(img, alt=""):
+        return f'<img class="shot" src="{jpg(img)}" alt="{esc(alt)}">'
 
-    def go(self, k):
-        self.step = int(np.clip(k, 0, len(STEP_DEFS) - 1))
-        self.lst.selection_clear(0, "end")
-        self.lst.selection_set(self.step)
-        self.show()
+    @staticmethod
+    def clip(frames, labels):
+        """Auto-playing flipbook with play/pause and a scrubber."""
+        imgs = "".join(f'<img src="{jpg(f, 1300, 72)}" data-label="{esc(l)}"{" hidden" if k else ""}>'
+                       for k, (f, l) in enumerate(zip(frames, labels)))
+        return (f'<div class="clip"><div class="frames">{imgs}</div>'
+                f'<div class="clipbar"><button class="pp" aria-label="Play or pause">❚❚</button>'
+                f'<input type="range" min="0" max="{len(frames) - 1}" value="0" aria-label="Frame">'
+                f'<span class="cl">{esc(labels[0])}</span></div></div>')
 
-    def nudge(self, n):
-        k = self.kind()
-        if k:
-            self.pos[k] = int(np.clip(self.pos[k] + n, 0, self.maxpos(k)))
-            self.show()
+    @staticmethod
+    def toggle(options):
+        """[(label, html)] with a segmented switch."""
+        btns = "".join(f'<button class="seg{" on" if k == 0 else ""}" data-k="{k}">{esc(l)}</button>'
+                       for k, (l, _) in enumerate(options))
+        panes = "".join(f'<div class="pane"{" hidden" if k else ""}>{h}</div>' for k, (_, h) in enumerate(options))
+        return f'<div class="toggle"><div class="segs">{btns}</div>{panes}</div>'
 
-    def _slid(self, v):
-        k = self.kind()
-        if k and not self._setting:
-            p = int(round(float(v)))
-            if p != self.pos[k]:
-                self.pos[k] = p
-                self.show(update_slider=False)
+    # ---- page
+    def write(self, path, title):
+        n = len(self.slides)
+        out = []
+        for k, s in enumerate(self.slides):
+            stats = "".join(f'<div class="stat"><b>{v}</b><span>{esc(l)}</span></div>' for l, v in s["stats"])
+            pts = "".join(f"<li>{p}</li>" for p in s["points"])
+            out.append(f'''
+<section class="slide" data-i="{k}"{" hidden" if k else ""}>
+  <div class="visual">{s["visual"]}</div>
+  <aside class="notes">
+    <div class="kicker">{esc(s["kicker"])}</div>
+    <h2>{esc(s["title"])}</h2>
+    <p class="lead">{s["lead"]}</p>
+    {f'<div class="stats">{stats}</div>' if stats else ""}
+    {f"<ul>{pts}</ul>" if pts else ""}
+    {f'<div class="code">{esc(s["code"])}</div>' if s["code"] else ""}
+  </aside>
+</section>''')
+        dots = "".join(f'<button class="dot" data-i="{k}" aria-label="Slide {k + 1}: {esc(s["title"])}"></button>'
+                       for k, s in enumerate(self.slides))
+        Path(path).write_text(PAGE.replace("%%TITLE%%", esc(title)).replace("%%SLIDES%%", "".join(out))
+                              .replace("%%DOTS%%", dots).replace("%%N%%", str(n)), encoding="utf-8")
 
-    def toggle_play(self):
-        self.playing = not self.playing and self.kind() in ("frame", "fixation", "mention")
-        self.play_btn.config(text="❚❚ Pause" if self.playing else "▶ Play")
-        if self.playing:
-            self._tick()
 
-    def _tick(self):
-        if not self.playing:
-            return
-        k = self.kind()
-        if k not in ("frame", "fixation", "mention") or self.pos[k] >= self.maxpos(k):
-            self.toggle_play()
-            return
-        self.nudge(3 if k == "frame" else 1)
-        self.root.after(60 if k == "frame" else 700, self._tick)
+PAGE = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline demo</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1f;--muted:#6e6e73;--line:#e4e2dd;--accent:#2f6fde;--accent-ink:#fff;
+--good:#1f8a4c;--bad:#c2412d;--shadow:0 1px 2px rgba(0,0,0,.04),0 8px 30px rgba(0,0,0,.06)}
+@media (prefers-color-scheme:dark){:root{--bg:#151516;--card:#1f1f21;--ink:#f2f2f2;--muted:#a1a1a6;--line:#333336;
+--accent:#5b93f0;--shadow:none}}
+*{box-sizing:border-box}[hidden]{display:none!important}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;
+display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:16px;padding:14px 24px}
+header h1{font-size:15px;font-weight:600;margin:0;letter-spacing:.01em}
+header .count{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px}
+.progress{height:3px;background:var(--line)}.progress i{display:block;height:100%;background:var(--accent);transition:width .3s}
+main{flex:1;min-height:0;padding:20px 24px 8px}
+.slide{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px}
+.slide[hidden]{display:none}
+.visual{min-height:0;background:var(--card);border-radius:16px;box-shadow:var(--shadow);border:1px solid var(--line);
+display:flex;align-items:center;justify-content:center;padding:14px;overflow:hidden}
+.visual>*{max-width:100%;max-height:100%}
+.shot,.pane img{display:block;max-width:100%;max-height:calc(100vh - 230px);object-fit:contain;border-radius:8px;margin:auto}
+.frames img,.toggle .pane img,.mimg img{display:block;max-width:100%;max-height:calc(100vh - 300px);object-fit:contain;border-radius:8px;margin:auto}
+.notes{overflow:auto;padding:6px 4px}
+.kicker{color:var(--accent);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.08em}
+h2{font-size:28px;line-height:1.2;margin:6px 0 10px}
+.lead{font-size:17px;color:var(--ink);margin:0 0 16px}
+ul{padding-left:20px;margin:12px 0;color:var(--ink)}li{margin:6px 0}li::marker{color:var(--muted)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.stat span{color:var(--muted);font-size:13px}
+.code{margin-top:16px;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
+footer{display:flex;align-items:center;gap:14px;padding:12px 24px 18px}
+.nav{border:0;border-radius:999px;padding:12px 22px;font:600 15px/1 inherit;cursor:pointer;background:var(--card);
+color:var(--ink);border:1px solid var(--line)}
+.nav.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.nav:disabled{opacity:.35;cursor:default}
+.dots{display:flex;gap:8px;flex:1;justify-content:center;flex-wrap:wrap}
+.dot{width:10px;height:10px;border-radius:50%;border:0;padding:0;background:var(--line);cursor:pointer}
+.dot.on{background:var(--accent);transform:scale(1.25)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.clip,.toggle{width:100%;display:flex;flex-direction:column;align-items:center;gap:10px}
+.clipbar{display:flex;align-items:center;gap:12px;width:min(100%,760px)}
+.clipbar input{flex:1;accent-color:var(--accent)}.cl{color:var(--muted);font-size:13px;min-width:150px;text-align:right;font-variant-numeric:tabular-nums}
+.pp{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.segs{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg{border:0;background:transparent;color:var(--muted);padding:7px 16px;border-radius:999px;font:600 14px/1 inherit;cursor:pointer}
+.seg.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+.pane{width:100%}.pane[hidden]{display:none}
+.bars{width:100%;max-width:760px;display:grid;grid-template-columns:110px 1fr 44px;gap:6px 12px;align-items:center;font-size:14px}
+.bars i{display:block;height:14px;border-radius:7px;background:var(--accent)}.bars em{font-style:normal;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.flow{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;width:100%;max-width:900px;counter-reset:s}
+.flow div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px}
+.flow div b{display:block;font-size:15px;margin-bottom:2px}
+.transcript{max-width:820px;max-height:calc(100vh - 260px);overflow:auto;font-size:17px;line-height:1.9;padding:4px 10px}
+.transcript mark{border-radius:6px;padding:2px 6px;cursor:pointer;color:inherit}
+.transcript mark.y{background:color-mix(in srgb,var(--good) 22%,transparent)}
+.transcript mark.n{background:color-mix(in srgb,var(--bad) 20%,transparent)}
+.transcript mark.sel{outline:2px solid var(--accent)}
+.speech{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px;width:100%;align-items:center}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--muted);margin:4px 10px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.legend .y::before{background:var(--good)}.legend .n::before{background:var(--bad)}
+.files{width:100%;max-width:820px;border-collapse:collapse;font-size:15px}
+.files td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}.files td:first-child{font:13px ui-monospace,Menlo,monospace;white-space:nowrap}
+@media (max-width:900px){body{overflow:auto}.slide{grid-template-columns:1fr;height:auto}.speech{grid-template-columns:1fr}
+.shot,.frames img,.pane img{max-height:60vh}main{padding:12px 16px}header,footer{padding-left:16px;padding-right:16px}}
+</style></head><body>
+<header><h1>%%TITLE%%</h1><span class="count" id="count"></span></header>
+<div class="progress"><i id="bar"></i></div>
+<main>%%SLIDES%%</main>
+<footer><button class="nav" id="back">← Back</button><div class="dots">%%DOTS%%</div>
+<button class="nav primary" id="next">Next →</button></footer>
+<script>
+(()=>{const S=[...document.querySelectorAll('.slide')],D=[...document.querySelectorAll('.dot')],N=%%N%%;let cur=0,timers=[];
+function stopClips(){timers.forEach(clearInterval);timers=[]}
+function startClips(s){s.querySelectorAll('.clip').forEach(c=>{const im=[...c.querySelectorAll('.frames img')],r=c.querySelector('input'),
+ lab=c.querySelector('.cl'),pp=c.querySelector('.pp');let k=+r.value,play=true;
+ const show=j=>{k=(j+im.length)%im.length;im.forEach((x,q)=>x.hidden=q!==k);r.value=k;lab.textContent=im[k].dataset.label};
+ const t=setInterval(()=>{if(play)show(k+1)},650);timers.push(t);
+ r.oninput=()=>{play=false;pp.textContent='▶';show(+r.value)};pp.onclick=()=>{play=!play;pp.textContent=play?'❚❚':'▶'}})}
+function go(i){i=Math.max(0,Math.min(N-1,i));stopClips();S[cur].hidden=true;cur=i;S[cur].hidden=false;
+ D.forEach((d,k)=>d.classList.toggle('on',k===cur));document.getElementById('count').textContent=(cur+1)+' / '+N;
+ document.getElementById('bar').style.width=((cur+1)/N*100)+'%';
+ document.getElementById('back').disabled=cur===0;const nx=document.getElementById('next');nx.disabled=cur===N-1;
+ startClips(S[cur]);try{history.replaceState(null,'','#'+(cur+1))}catch(e){}}
+document.getElementById('back').onclick=()=>go(cur-1);document.getElementById('next').onclick=()=>go(cur+1);
+D.forEach(d=>d.onclick=()=>go(+d.dataset.i));
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
+ if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();go(cur+1)}
+ if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();go(cur-1)}
+ if(e.key==='Home')go(0);if(e.key==='End')go(N-1)});
+document.querySelectorAll('.toggle').forEach(t=>{const b=[...t.querySelectorAll('.seg')],p=[...t.querySelectorAll('.pane')];
+ b.forEach((x,k)=>x.onclick=()=>{b.forEach((y,q)=>y.classList.toggle('on',q===k));p.forEach((y,q)=>y.hidden=q!==k)})});
+document.querySelectorAll('.speech').forEach(sp=>{const m=[...sp.querySelectorAll('mark')],im=[...sp.querySelectorAll('.mimg img')];
+ m.forEach(x=>x.onclick=()=>{m.forEach(y=>y.classList.remove('sel'));x.classList.add('sel');im.forEach((y,q)=>y.hidden=q!==+x.dataset.k)})});
+const h=parseInt(location.hash.slice(1));go(isNaN(h)?0:h-1)})();
+</script></body></html>"""
 
-    # ---- render
-    _setting = False
 
-    def show(self, update_slider=True):
-        title, meth, k = STEP_DEFS[self.step]
-        self.title.config(text=title)
-        self.lst.selection_clear(0, "end")
-        self.lst.selection_set(self.step)
-        if k:
-            self._setting = True
-            self.slider.state(["!disabled"])
-            self.slider.config(to=max(self.maxpos(k), 1))
-            if update_slider:
-                self.slider.set(self.pos[k])
-            self._setting = False
-            label = {"frame": f"frame {self.pos[k]}  ({self.d.t_of(min(self.pos[k], len(self.d.rec['frame_ts']) - 1)):.1f} s)",
-                     "fixation": f"fixation {self.pos[k] + 1} / {self.maxpos(k) + 1}",
-                     "mention": f"mention {self.pos[k] + 1} / {self.maxpos(k) + 1}",
-                     "toggle": "graphs" if self.pos[k] == 0 else "heatmap"}[k]
-            self.slabel.config(text=label)
-        else:
-            self.slider.state(["disabled"])
-            self.slabel.config(text="")
-        try:
-            img, expl = getattr(self.steps, meth)(self.pos.get(k, 0) if k else 0)
-        except Exception as e:                                   # keep the demo alive
-            img, expl = np.full((300, 900, 3), 255, np.uint8), f"Could not draw this step:\n{type(e).__name__}: {e}"
-        self.img = img
-        self.txt.config(state="normal")
-        self.txt.delete("1.0", "end")
-        self.txt.insert("1.0", expl)
-        self.txt.config(state="disabled")
-        self._paint()
+def picture_frames(d, n):
+    """n frame indices spread over the picture phase where the picture was detected."""
+    on, off = d.summ.get("picture_on_ns"), d.summ.get("picture_off_ns")
+    ts = d.rec["frame_ts"]
+    ok = (d.corners.status == "detected").to_numpy() if d.corners is not None else np.ones(len(ts), bool)
+    idx = np.where(ok & (ts[:len(ok)] >= (on or ts[0])) & (ts[:len(ok)] <= (off or ts[-1])))[0]
+    if not len(idx):
+        idx = np.arange(len(ts))
+    return [int(idx[k]) for k in np.linspace(0, len(idx) - 1, n).astype(int)]
 
-    def _paint(self):
-        if getattr(self, "img", None) is None:
-            return
-        bw, bh = max(self.box.winfo_width(), 200), max(self.box.winfo_height(), 200)
-        h, w = self.img.shape[:2]
-        s = min(bw / w, bh / h)
-        im = cv2.resize(self.img, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
-        self.photo = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(im, cv2.COLOR_BGR2RGB)))
-        self.view.config(image=self.photo)
+
+def aoi_overview(d):
+    s = 2
+    img = cv2.resize(faded(d.tpl, 0.45), None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC)
+    for n, m in d.masks.items():
+        mask_outline(img, m, colour(n), 2, s)
+    for r in d.fa.itertuples():
+        if pd.notna(r.x_img) and r.aoi in d.masks:
+            cv2.circle(img, (int(r.x_img * s), int(r.y_img * s)), 7, colour(r.aoi), -1, cv2.LINE_AA)
+            cv2.circle(img, (int(r.x_img * s), int(r.y_img * s)), 7, (255, 255, 255), 1, cv2.LINE_AA)
+    return img
+
+
+def build(d, out):
+    st, sm, deck = Steps(d), d.summ, Deck()
+    corr, fa, mn, f = d.corr, d.fa, d.mentions, (d.feats.iloc[0] if d.feats is not None and len(d.feats) else {})
+    pid = d.res.name
+    getf = lambda k: f.get(k, np.nan) if hasattr(f, "get") else np.nan          # noqa: E731
+    frames = picture_frames(d, 12)
+    mid = frames[len(frames) // 2]
+    dur = d.t_of(len(d.rec["frame_ts"]) - 1)
+    print("  rendering slides ...")
+
+    # 1 overview
+    flow = "".join(f"<div><b>{t}</b>{x}</div>" for t, x in [
+        ("1 Find the picture", "in every video frame"), ("2 Undistort", "remove the lens curve"),
+        ("3 Video → picture", "one conversion per frame"), ("4 Accuracy", "error at the dots"),
+        ("5 Correction", "fit on C, test on V"), ("6 Phases", "what was on screen"),
+        ("7 Objects", "fixation → AOI and CIUs"), ("8 Speech", "words ↔ gaze"),
+        ("9 Graphs", "gaze vs speech")])
+    deck.add("Overview", f"One recording, start to finish ({pid})",
+             "Where on the Cookie Theft picture was this person looking, what did they say, and how do the "
+             "two line up? Nine steps turn the raw glasses recording into those answers.",
+             f'<div class="flow">{flow}</div>',
+             stats=[("Recording", f"{dur:.0f} s"), ("Picture found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%"),
+                    ("Accuracy", f"{fmt(sm.get('accuracy_deg'))}°"), ("Picture fixations", f"{sm.get('picture_fixations', '–')}"),
+                    ("Object words", f"{len(mn) if mn is not None else '–'}"),
+                    ("Looked before naming", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%")])
+
+    # 2 inputs
+    deck.add("Step 0", "What the glasses record",
+             "The Neon glasses film what's in front of the person and say where they look <i>in that video</i>. "
+             "At this point nothing is known about the picture.",
+             Deck.image(st.s0(mid)[0], "scene frame with gaze"),
+             ["<b>Scene video</b>: the front camera, ~30 frames/s", "<b>Gaze</b>: ~200 points/s (red circle)",
+              "<b>Fixations</b>: Neon's grouping of gaze into steady looks", "<b>Audio</b>: what the person says"],
+             [("Frames", f"{len(d.frames):,}"), ("Gaze samples", f"{len(d.rec['gaze']):,}")],
+             "neon_pipeline.py · load_recording()")
+
+    # 3 find the picture
+    deck.add("Step 1", "Find the picture in every frame",
+             "The head keeps moving, so the picture is somewhere else in each frame. Its thick black frame is "
+             "easy to spot.",
+             Deck.clip([st.s1(i)[0] for i in frames], [f"{d.t_of(i):.0f} s" for i in frames]),
+             ["Look for dark four-cornered shapes (grey)", "Keep those shaped like the picture (orange)",
+              "Pick the one that is dark inside and white outside (green)",
+              "Short gaps (blur from quick head turns) are filled from neighbouring frames"],
+             [("Frames found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%"),
+              ("Filled in", f"{fmt(sm.get('interpolated_pct'), '{:.1f}')}%")],
+             "neon_pipeline.py · border_candidates() · choose_border() · detect_corners()")
+
+    # 4 undistort
+    deck.add("Step 2", "Straighten the wide-angle image",
+             "The camera is wide-angle, so straight edges come out curved. Straightening first makes the "
+             "picture's four corners describe it exactly.",
+             Deck.image(st.s2(mid)[0], "raw vs undistorted"),
+             ["Left: the frame's edges bend (green) away from straight lines (red)",
+              "Right: after undistortion they're straight", "The gaze point is straightened the same way"],
+             [("Found in raw frames", "8%"), ("After straightening", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%")],
+             "neon_pipeline.py · Undistorter · undistort_points()")
+
+    # 5 video -> picture
+    deck.add("Step 3", "From the video onto the picture",
+             "From the four corners, each frame gets its own conversion onto the flat 850 × 612 picture, so "
+             "head movement no longer matters.",
+             Deck.clip([st.s3(i)[0] for i in frames], [f"{d.t_of(i):.0f} s" for i in frames]),
+             ["Right: the same frame, warped flat", "The gaze point (red) is carried across with it",
+              "From here on, everything is in picture coordinates"],
+             code="neon_pipeline.py · frame_homographies() · map_gaze()")
+
+    # 6 accuracy + correction
+    rows = "".join(f"<li><b>{esc(k)}</b>: {v:.2f}° raw" + (f" → {corr.get('calibration_loo_deg', {}).get(k, np.nan):.2f}° corrected"
+                   if corr.get("calibration_loo_deg") else "") + "</li>"
+                   for k, v in (corr.get("calibration_raw_deg") or {}).items())
+    val = [(f"Validation {v['when']}", f"{fmt(v['raw_median_deg'])}° → {fmt(v['corrected_median_deg'])}°")
+           for v in corr.get("validation_runs", [])]
+    honest = ("checked on the validation dots, which the correction never saw" if corr.get("decided_on") == "validation"
+              else "checked by leaving each dot out in turn (no validation dots in this recording)")
+    deck.add("Steps 4–5", "How accurate is the gaze, and fixing it",
+             f"Red dots appear at known places. The gap between gaze and dot is the error. A correction "
+             f"fitted on the calibration dots removes the systematic part, {honest}.",
+             Deck.toggle([("Raw gaze", Deck.image(st.s4(0)[0], "raw gaze at dots")),
+                          ("Corrected", Deck.image(st.s5(0)[0], "corrected gaze at dots"))]),
+             [f"Error per calibration dot:<ul>{rows}</ul>" if rows else "No dots found",
+              "Applied only if it lowers the error; raw positions are kept"],
+             [("Before", f"{fmt(corr.get('calibration_raw_median_deg'))}°"),
+              ("After", f"{fmt(corr.get('accuracy_deg'))}°")] + val,
+             "neon_pipeline.py · measure_accuracy() · fit_gaze_correction()")
+
+    # 7 phases
+    counts = d.fm.phase.value_counts().to_dict()
+    deck.add("Step 6", "What was on screen, and when",
+             "Every fixation is labelled by what the screen showed. Only fixations while the picture was up "
+             "go into the analysis.",
+             Deck.image(st.s6(-1)[0], "timeline"),
+             ["<b>Calibration / validation</b>: during the red dots",
+              "<b>Picture</b>: recognised by the drawing inside the frame (curve below)",
+              "<b>Blank</b>: frame shown, picture hidden"],
+             [(k.capitalize(), f"{v}") for k, v in counts.items()] + [("Picture shown", f"{fmt(sm.get('picture_viewing_s'), '{:.0f}')} s")],
+             "neon_pipeline.py · label_phases()")
+
+    # 8 AOIs
+    cnt = fa.aoi.value_counts()
+    cnt = cnt[[c in d.masks for c in cnt.index]]
+    bars = "".join(f"<span>{esc(n)}</span><i style='width:{100 * v / cnt.max():.0f}%;background:rgb{colour(n)[::-1]}'></i><em>{v}</em>"
+                   for n, v in cnt.items())
+    deck.add("Step 7", "Which object was looked at?",
+             "Each fixation is matched to one of 15 objects. Where outlines overlap, the smaller object wins; "
+             "a fixation just outside an outline still counts if it's within the gaze accuracy.",
+             Deck.toggle([("On the picture", Deck.image(aoi_overview(d), "fixations by object")),
+                          ("Counts", f'<div class="bars">{bars}</div>')]),
+             [f"Padding = accuracy: {fmt(sm.get('aoi_padding_deg'))}° ({fmt(sm.get('aoi_padding_px'), '{:.0f}')} px)",
+              "Each fixation also gets the 23 content units (CIUs) it belongs to, e.g. Boy → “Boy taking cookie”"],
+             [("Most looked at", esc(cnt.index[0]) if len(cnt) else "–"), ("Objects seen", f"{len(cnt)} of 15")],
+             "neon_pipeline.py · assign_aois()")
+
+    # 9 speech
+    if mn is not None and len(mn) and d.words is not None:
+        by_t = {round(r.start_s, 2): (k, r) for k, r in enumerate(mn.itertuples())}
+        words = []
+        for w in d.words.itertuples():
+            hit = by_t.get(round(w.start_s, 2))
+            if hit:
+                k, r = hit
+                words.append(f'<mark class="{"y" if r.looked_in_window else "n"}" data-k="{k}" '
+                             f'title="{esc(r.named_aoi)}">{esc(w.word)}</mark>')
+            else:
+                words.append(esc(w.word))
+        imgs = "".join(f'<img src="{jpg(st.s8(k)[0], 1000, 75)}"{" hidden" if k else ""} alt="mention {k + 1}">'
+                       for k in range(len(mn)))
+        vis = (f'<div class="speech"><div><div class="legend"><span class="y">looked at it just before</span>'
+               f'<span class="n">didn\'t</span></div><div class="transcript">{" ".join(words)}</div></div>'
+               f'<div class="mimg">{imgs}</div></div>')
+        deck.add("Step 8", "What was said, and where they were looking",
+                 "Whisper writes down every word with its time. Click a highlighted word to see what the person "
+                 "looked at in the second before saying it.",
+                 vis,
+                 ["Object words are picked out (“boy”, “jar”, “water” …)",
+                  "Green dots on the right: fixations on the named object",
+                  "<b>Eye-voice span</b>: how long before the word they last looked at it"],
+                 [("Object words", f"{len(mn)}"), ("Looked just before", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%"),
+                  ("Eye-voice span", f"{fmt(getf('eye_voice_span_median_ms'), '{:.0f}')} ms")],
+                 "align_speech.py · transcribe() · align()")
+
+    # 10 graphs + heatmap
+    opts = []
+    for lab, fn in (("Gaze vs speech graph", "graphs.png"), ("Heatmap", "heatmap.png")):
+        p = d.res / fn
+        if p.exists():
+            opts.append((lab, Deck.image(cv2.imread(str(p)), lab)))
+    if opts:
+        deck.add("Step 9", "Looking order vs speaking order",
+                 "The objects become points on the picture, linked in the order they were looked at (left) and "
+                 "named (right), following Ng et al. (2021). The heatmap shows where the time went.",
+                 Deck.toggle(opts),
+                 ["Bigger circle = more often", "Thicker line = that pair followed each other more often",
+                  "Green ring = first, red ring = last"],
+                 [("Path (gaze)", f"{fmt(getf('gaze_total_path_px'), '{:,.0f}')} px"),
+                  ("Path (speech)", f"{fmt(getf('speech_total_path_px'), '{:,.0f}')} px"),
+                  ("Unique (gaze)", f"{fmt(getf('gaze_unique_nodes'), '{:.0f}')}"),
+                  ("Unique (speech)", f"{fmt(getf('speech_unique_nodes'), '{:.0f}')}")],
+                 "features.py · graph_features() · draw_graph() · heatmap()")
+
+    # 11 outputs
+    files = [("fixations_aoi.csv", "Every fixation: where on the picture, how long, which object and CIUs"),
+             ("features.csv", "One row of numbers per participant for the statistics"),
+             ("mentions.csv", "Every object word: looked at before? eye-voice span"),
+             ("summary.json", "Quality: picture found, accuracy, slippage"),
+             ("graphs.png · heatmap.png", "The figures"),
+             ("words.csv", "The transcript (edit it to fix mistakes)")]
+    tbl = "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in files)
+    deck.add("Result", "What comes out",
+             f"Everything lands in <code>results/{esc(pid)}/</code>. One double-click "
+             f"(<code>Process participant.command</code>) produces all of it.",
+             f'<table class="files">{tbl}</table>',
+             ["Raw and corrected positions are both kept", "Each result records the code version that made it"])
+
+    deck.write(out, f"Cookie Theft eye tracking · pipeline demo · {pid}")
+    return out
 
 
 def main():
@@ -705,15 +897,19 @@ def main():
     ap.add_argument("--rec", required=True, help="Neon export folder (data/<PID>)")
     ap.add_argument("--results", required=True, help="processed results folder (results/<PID>)")
     ap.add_argument("--template", default="aoi_template")
+    ap.add_argument("--out", help="output HTML (default results/<PID>/demo.html)")
+    ap.add_argument("--no-open", action="store_true", help="don't open the browser")
     a = ap.parse_args()
     for f in ("summary.json", "corners.csv", "gaze_mapped.csv", "fixations_aoi.csv"):
         if not (Path(a.results) / f).exists():
             sys.exit(f"{a.results}/{f} missing - run neon_pipeline.py on this recording first.")
     print("Loading ...")
     data = Data(a.rec, a.results, a.template)
-    root = tk.Tk()
-    App(root, data)
-    root.mainloop()
+    out = Path(a.out or Path(a.results) / "demo.html")
+    build(data, out)
+    print(f"Done -> {out.resolve()}  ({out.stat().st_size / 1e6:.1f} MB)")
+    if not a.no_open:
+        webbrowser.open(out.resolve().as_uri())
 
 
 if __name__ == "__main__":

@@ -62,7 +62,8 @@ python tools/align_speech.py --rec data/P01 --results results/P01
 python tools/features.py --results results/P01
 ```
 Or double-click `Start validation.command` and `Process participant.command`.
-`Demo pipeline.command` (`tools/pipeline_demo.py`) steps through every stage on a processed participant.
+`Demo pipeline.command` (`tools/pipeline_demo.py`) builds a self-contained click-through presentation
+(`results/<PID>/demo.html`) of every stage on a processed participant.
 
 The self-test builds a synthetic Neon recording with known ground truth (`tools/make_synthetic_recording.py`):
 a moving wide-angle camera, calibration and validation dots, and a gaze error that grows towards the bottom
