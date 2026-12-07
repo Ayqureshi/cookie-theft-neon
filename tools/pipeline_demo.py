@@ -117,6 +117,7 @@ class Data:
         p = self.res / "gaze_correction.json"
         self.corr = json.loads(p.read_text()) if p.exists() else {}
         tpl = Path(template)
+        self.tpl_dir = tpl
         self.tpl = cv2.imread(str(tpl / "cookie_theft.png"))
         self.H, self.W = self.tpl.shape[:2]
         self.masks = npl.load_masks(tpl / "masks")
@@ -656,7 +657,20 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .legend .y::before{background:var(--good)}.legend .n::before{background:var(--bad)}
 .files{width:100%;max-width:820px;border-collapse:collapse;font-size:15px}
 .files td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}.files td:first-child{font:13px ui-monospace,Menlo,monospace;white-space:nowrap}
-@media (max-width:900px){body{overflow:auto}.slide{grid-template-columns:1fr;height:auto}.speech{grid-template-columns:1fr}
+.codewrap{width:100%;max-width:980px;display:flex;flex-direction:column;gap:10px}
+.codecap{display:flex;flex-direction:column;gap:2px}.codecap b{font-size:16px}.codecap span{color:var(--muted);font:12px ui-monospace,Menlo,monospace}
+.codeblock{margin:0;background:#101217;color:#e8e6e3;border-radius:12px;padding:16px 18px;overflow:auto;
+font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:calc(100vh - 330px);white-space:pre}
+.tk{color:#ff7ab2}.ts{color:#ffa657}.tc{color:#7f8c98;font-style:italic}.tn{color:#d2a8ff}.tf{color:#79c0ff}
+.explore{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px;width:100%;align-items:start}
+.xmain{display:flex;flex-direction:column;gap:8px;min-width:0}
+#xsvg{width:100%;height:auto;max-height:calc(100vh - 330px);border-radius:8px;cursor:crosshair;background:#fff}
+.xbar{display:flex;align-items:center;gap:12px}.xbar input{flex:1;accent-color:var(--accent)}
+.xsub{min-height:26px;font-size:15px;color:var(--muted);text-align:center}.xsub b{color:var(--ink)}
+.xinfo{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px;max-height:calc(100vh - 300px);overflow:auto}
+.xinfo h3{margin:0 0 6px;font-size:17px}.xinfo .muted{color:var(--muted)}.xinfo dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0}
+.xinfo dt{color:var(--muted)}.xinfo dd{margin:0}.chip{display:inline-block;border-radius:999px;padding:2px 9px;margin:2px 3px 2px 0;font-size:12px;background:var(--card);border:1px solid var(--line)}
+@media (max-width:900px){.explore{grid-template-columns:1fr}body{overflow:auto}.slide{grid-template-columns:1fr;height:auto}.speech{grid-template-columns:1fr}
 .shot,.frames img,.pane img{max-height:60vh}main{padding:12px 16px}header,footer{padding-left:16px;padding-right:16px}}
 </style></head><body>
 <header><h1>%%TITLE%%</h1><span class="count" id="count"></span></header>
@@ -687,7 +701,50 @@ document.querySelectorAll('.toggle').forEach(t=>{const b=[...t.querySelectorAll(
  b.forEach((x,k)=>x.onclick=()=>{b.forEach((y,q)=>y.classList.toggle('on',q===k));p.forEach((y,q)=>y.hidden=q!==k)})});
 document.querySelectorAll('.speech').forEach(sp=>{const m=[...sp.querySelectorAll('mark')],im=[...sp.querySelectorAll('.mimg img')];
  m.forEach(x=>x.onclick=()=>{m.forEach(y=>y.classList.remove('sel'));x.classList.add('sel');im.forEach((y,q)=>y.hidden=q!==+x.dataset.k)})});
+const X=document.getElementById('xdata');if(X)explore(JSON.parse(X.textContent));
 const h=parseInt(location.hash.slice(1));go(isNaN(h)?0:h-1)})();
+function explore(D){const NS='http://www.w3.org/2000/svg',svg=document.getElementById('xsvg'),info=document.getElementById('xinfo'),
+ rng=document.getElementById('xt'),tl=document.getElementById('xtime'),sub=document.getElementById('xsub'),pb=document.getElementById('xplay');
+ const el=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e};
+ svg.appendChild(el('image',{href:D.pic,x:0,y:0,width:D.W,height:D.H,opacity:.55}));
+ const path=el('polyline',{fill:'none',stroke:'#444','stroke-width':1.2,'stroke-opacity':.55});svg.appendChild(path);
+ const ring=el('circle',{r:0,fill:'none',stroke:'#111','stroke-width':2.5,'stroke-dasharray':'5 4'});
+ const probe=el('circle',{r:0,fill:'none',stroke:'#2f6fde','stroke-width':2.5});
+ const raw=el('line',{stroke:'#c2412d','stroke-width':2,'stroke-dasharray':'3 3'});
+ const dots=D.fix.map((f,i)=>{const c=el('circle',{cx:f.x,cy:f.y,r:Math.max(3,Math.sqrt(f.d)/2.2),fill:D.cols[f.a]||'#999',
+  stroke:'#fff','stroke-width':1.2,'fill-opacity':.9});c.style.cursor='pointer';
+  c.addEventListener('click',ev=>{ev.stopPropagation();pick(i)});svg.appendChild(c);return c});
+ [raw,ring,probe].forEach(e=>svg.appendChild(e));
+ const end=D.end;let T=end,play=false,timer=null;
+ const maps={};const load=(k,src)=>new Promise(r=>{const im=new Image();im.onload=()=>{const cv=document.createElement('canvas');
+  cv.width=D.W;cv.height=D.H;const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(im,0,0);maps[k]=cx;r()};im.src=src});
+ load('o',D.objmap);load('c',D.ciumap);
+ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const chips=s=>s?s.split(';').filter(Boolean).map(x=>'<span class="chip">'+esc(x)+'</span>').join(''):'<span class="muted">none</span>';
+ function setT(t){T=Math.max(0,Math.min(end,t));rng.value=Math.round(T/end*1000);tl.textContent=T.toFixed(1)+' s';
+  const pts=[];D.fix.forEach((f,i)=>{const on=f.t<=T;dots[i].style.display=on?'':'none';if(on)pts.push(f.x+','+f.y)});
+  path.setAttribute('points',pts.slice(-25).join(' '));
+  const near=D.words.filter(w=>w.t>T-2.2&&w.t<=T+0.3);sub.innerHTML=near.map(w=>w.m?'<b>'+esc(w.w)+'</b>':esc(w.w)).join(' ')||'&nbsp;'}
+ function pick(i){const f=D.fix[i];ring.setAttribute('cx',f.x);ring.setAttribute('cy',f.y);ring.setAttribute('r',D.pad);probe.setAttribute('r',0);
+  if(f.rx!=null){raw.setAttribute('x1',f.rx);raw.setAttribute('y1',f.ry);raw.setAttribute('x2',f.x);raw.setAttribute('y2',f.y)}
+  const moved=f.rx!=null?Math.hypot(f.x-f.rx,f.y-f.ry):null;
+  const why=f.dist===0?'inside the outline':(f.dist!=null&&f.dist<=D.pad?f.dist.toFixed(0)+' px outside, within the padding':'not on any object');
+  info.innerHTML='<h3>Fixation '+(i+1)+' of '+D.fix.length+'</h3><dl><dt>Time</dt><dd>'+f.t.toFixed(1)+' s</dd><dt>Duration</dt><dd>'+f.d+' ms</dd>'+
+  '<dt>Object</dt><dd><b>'+esc(f.a)+'</b></dd><dt>Why</dt><dd>'+why+'</dd>'+(moved!=null?'<dt>Correction</dt><dd>moved '+moved.toFixed(0)+' px (red dashes = raw)</dd>':'')+
+  '</dl><div class="muted">CIUs</div>'+chips(f.c)+'<p class="muted">Dashed circle = padding ('+D.pad.toFixed(0)+' px).</p>'}
+ svg.addEventListener('click',ev=>{const p=svg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;const q=p.matrixTransform(svg.getScreenCTM().inverse());
+  const x=Math.round(q.x),y=Math.round(q.y);if(x<0||y<0||x>=D.W||y>=D.H||!maps.o)return;
+  const o=maps.o.getImageData(x,y,1,1).data[0],cd=maps.c.getImageData(x,y,1,1).data,bits=cd[2]|(cd[1]<<8)|(cd[0]<<16);
+  const cius=D.c23.filter((n,k)=>bits&(1<<k));probe.setAttribute('cx',x);probe.setAttribute('cy',y);probe.setAttribute('r',9);
+  ring.setAttribute('r',0);raw.setAttribute('x1',0);raw.setAttribute('x2',0);raw.setAttribute('y1',0);raw.setAttribute('y2',0);
+  const here=D.fix.filter(f=>Math.hypot(f.x-x,f.y-y)<=D.pad).length;
+  info.innerHTML='<h3>This spot ('+x+', '+y+')</h3><dl><dt>Object</dt><dd><b>'+(o?esc(D.objs[o-1]):'none (background)')+'</b></dd>'+
+  '<dt>Fixations</dt><dd>'+here+' within '+D.pad.toFixed(0)+' px</dd></dl><div class="muted">CIUs at this spot</div>'+chips(cius.join(';'))+
+  '<p class="muted">Where outlines overlap, the smallest object wins, exactly as in the analysis.</p>'});
+ rng.oninput=()=>{play=false;pb.textContent='▶';setT(rng.value/1000*end)};
+ pb.onclick=()=>{play=!play;pb.textContent=play?'❚❚':'▶';if(play){if(T>=end)setT(0);clearInterval(timer);
+  timer=setInterval(()=>{if(!play)return clearInterval(timer);setT(T+0.25);if(T>=end){play=false;pb.textContent='▶'}},50)}};
+ setT(end)}
 </script></body></html>"""
 
 
@@ -714,6 +771,112 @@ def aoi_overview(d):
     return img
 
 
+TOOLS = Path(__file__).resolve().parent
+PY_KW = set("""def return if elif else for while in not and or is None True False import from as with
+try except raise class lambda yield pass break continue""".split())
+
+
+def highlight(code):
+    """Tiny Python highlighter -> HTML (comments, strings, keywords, numbers, function names)."""
+    import re
+    tok = re.compile(r"(#[^\n]*)|(\"[^\"\n]*\"|'[^'\n]*')|\b(\d+\.?\d*(?:e-?\d+)?)\b|\b([A-Za-z_]\w*)\b(\s*\()?")
+    out, pos = [], 0
+    for m in tok.finditer(code):
+        out.append(esc(code[pos:m.start()]))
+        c, st, num, word, call = m.groups()
+        if c:
+            out.append(f'<span class="tc">{esc(c)}</span>')
+        elif st:
+            out.append(f'<span class="ts">{esc(st)}</span>')
+        elif num:
+            out.append(f'<span class="tn">{esc(num)}</span>')
+        elif word in PY_KW:
+            out.append(f'<span class="tk">{esc(word)}</span>' + esc(call or ""))
+        elif call:
+            out.append(f'<span class="tf">{esc(word)}</span>' + esc(call))
+        else:
+            out.append(esc(word))
+        pos = m.end()
+    out.append(esc(code[pos:]))
+    return "".join(out)
+
+
+def snip(file, start, end, max_lines=18):
+    """Lines of tools/<file> from the first line containing `start` to the next containing `end`
+    (inclusive), dedented. Read at build time, so the slides always show the current code."""
+    import textwrap
+    lines = (TOOLS / file).read_text().splitlines()
+    i = next((k for k, l in enumerate(lines) if start in l), None)
+    if i is None:
+        return f"# ({start!r} not found in {file})"
+    j = next((k for k in range(i, len(lines)) if end in lines[k]), i)
+    part = lines[i:j + 1][:max_lines]
+    return textwrap.dedent("\n".join(part))
+
+
+def code_block(caption, where, *parts):
+    """parts: (file, start, end). Joined with '...'."""
+    body = "\n    ...\n".join(snip(*pt) for pt in parts)
+    return (f'<div class="codewrap"><div class="codecap"><b>{esc(caption)}</b>'
+            f'<span>{esc(where)}</span></div><pre class="codeblock">{highlight(body)}</pre></div>')
+
+
+def label_maps(d, names23):
+    """PNG lookup maps for the Explore slide: object index per pixel (smallest AOI wins, as in
+    assign_aois) and a 24-bit CIU bitmask per pixel."""
+    objs = sorted(d.masks, key=lambda n: d.masks[n].sum())
+    obj = np.zeros((d.H, d.W), np.uint8)
+    for k in range(len(objs) - 1, -1, -1):                  # paint largest first, smallest last
+        obj[d.masks[objs[k]]] = k + 1
+    m23 = npl.load_masks(Path(d.tpl_dir).parent / "ciu23_masks") if (Path(d.tpl_dir).parent / "ciu23_masks").exists() else {}
+    bits = np.zeros((d.H, d.W), np.uint32)
+    for k, n in enumerate(names23):
+        if n in m23:
+            bits[m23[n]] |= np.uint32(1 << k)
+    ciu = np.dstack([bits & 255, (bits >> 8) & 255, (bits >> 16) & 255]).astype(np.uint8)   # B, G, R
+    enc = lambda im: "data:image/png;base64," + base64.b64encode(cv2.imencode(".png", im)[1].tobytes()).decode()  # noqa: E731
+    return objs, enc(np.dstack([obj] * 3)), enc(ciu)
+
+
+def explore(d):
+    """The interactive slide: replay the scanpath, click fixations or any spot on the picture."""
+    names23 = sorted(p.stem for p in (Path(d.tpl_dir).parent / "ciu23_masks").glob("*.png")) \
+        if (Path(d.tpl_dir).parent / "ciu23_masks").exists() else []
+    objs, objmap, ciumap = label_maps(d, names23)
+    t0 = d.summ.get("picture_on_ns") or int(d.fa.start_ns.min())
+    fx = []
+    for r in d.fa.itertuples():
+        if pd.isna(r.x_img):
+            continue
+        fx.append({"t": round((r.start_ns - t0) / 1e9, 2), "d": round(r.duration_ms), "x": round(r.x_img, 1),
+                   "y": round(r.y_img, 1), "rx": None if pd.isna(getattr(r, "x_img_raw", np.nan)) else round(r.x_img_raw, 1),
+                   "ry": None if pd.isna(getattr(r, "y_img_raw", np.nan)) else round(r.y_img_raw, 1),
+                   "a": r.aoi, "c": str(getattr(r, "ciu23", "") or "").replace("nan", ""),
+                   "dist": None if pd.isna(r.dist_to_aoi_px) else round(r.dist_to_aoi_px, 1)})
+    words = []
+    if d.words is not None:
+        audio0 = (d.rec["frame_ts"][0] - t0) / 1e9
+        words = [{"t": round(audio0 + w.start_s, 2), "w": str(w.word)} for w in d.words.itertuples()]
+    named = set(d.mentions.start_s.round(2)) if d.mentions is not None else set()
+    if d.words is not None:
+        for w, row in zip(words, d.words.itertuples()):
+            if round(row.start_s, 2) in named:
+                w["m"] = 1
+    cols = {n: "#%02x%02x%02x" % colour(n)[::-1] for n in objs}
+    data = {"W": d.W, "H": d.H, "fix": fx, "words": words, "objs": objs, "c23": names23, "cols": cols,
+            "end": round(max((f["t"] + f["d"] / 1000 for f in fx), default=1), 1),
+            "pad": d.pad_px, "objmap": objmap, "ciumap": ciumap,
+            "pic": jpg(d.tpl, 1700, 85)}
+    payload = json.dumps(data).replace("</", "<\\/")
+    return (f'<div class="explore" id="explore"><div class="xmain">'
+            f'<svg id="xsvg" viewBox="0 0 {d.W} {d.H}" role="img" aria-label="Fixations on the picture"></svg>'
+            f'<div class="xbar"><button class="pp" id="xplay" aria-label="Play or pause">▶</button>'
+            f'<input type="range" id="xt" min="0" max="1000" value="1000" aria-label="Time">'
+            f'<span class="cl" id="xtime"></span></div><div class="xsub" id="xsub"></div></div>'
+            f'<div class="xinfo" id="xinfo"><p class="muted">Click a dot, or any spot on the picture.</p></div>'
+            f'<script type="application/json" id="xdata">{payload}</script></div>')
+
+
 def build(d, out):
     st, sm, deck = Steps(d), d.summ, Deck()
     corr, fa, mn, f = d.corr, d.fa, d.mentions, (d.feats.iloc[0] if d.feats is not None and len(d.feats) else {})
@@ -722,9 +885,10 @@ def build(d, out):
     frames = picture_frames(d, 12)
     mid = frames[len(frames) // 2]
     dur = d.t_of(len(d.rec["frame_ts"]) - 1)
+    T = Deck.toggle
     print("  rendering slides ...")
 
-    # 1 overview
+    # overview
     flow = "".join(f"<div><b>{t}</b>{x}</div>" for t, x in [
         ("1 Find the picture", "in every video frame"), ("2 Undistort", "remove the lens curve"),
         ("3 Video → picture", "one conversion per frame"), ("4 Accuracy", "error at the dots"),
@@ -735,12 +899,12 @@ def build(d, out):
              "Where on the Cookie Theft picture was this person looking, what did they say, and how do the "
              "two line up? Nine steps turn the raw glasses recording into those answers.",
              f'<div class="flow">{flow}</div>',
+             ["Each step has a <b>Code</b> tab with the key lines", "The <b>Explore</b> slide near the end is interactive"],
              stats=[("Recording", f"{dur:.0f} s"), ("Picture found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%"),
                     ("Accuracy", f"{fmt(sm.get('accuracy_deg'))}°"), ("Picture fixations", f"{sm.get('picture_fixations', '–')}"),
                     ("Object words", f"{len(mn) if mn is not None else '–'}"),
                     ("Looked before naming", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%")])
 
-    # 2 inputs
     deck.add("Step 0", "What the glasses record",
              "The Neon glasses film what's in front of the person and say where they look <i>in that video</i>. "
              "At this point nothing is known about the picture.",
@@ -750,11 +914,14 @@ def build(d, out):
              [("Frames", f"{len(d.frames):,}"), ("Gaze samples", f"{len(d.rec['gaze']):,}")],
              "neon_pipeline.py · load_recording()")
 
-    # 3 find the picture
     deck.add("Step 1", "Find the picture in every frame",
              "The head keeps moving, so the picture is somewhere else in each frame. Its thick black frame is "
              "easy to spot.",
-             Deck.clip([st.s1(i)[0] for i in frames], [f"{d.t_of(i):.0f} s" for i in frames]),
+             T([("Picture", Deck.clip([st.s1(i)[0] for i in frames], [f"{d.t_of(i):.0f} s" for i in frames])),
+                ("Code", code_block("A candidate must have the picture's shape and a dark-inside / white-outside edge",
+                                    "neon_pipeline.py · border_candidates()",
+                                    ("neon_pipeline.py", "# outer-edge aspect", "out.append((q, float"),
+                                    ("neon_pipeline.py", "def choose_border(", "boxes = boxes or []")))]),
              ["Look for dark four-cornered shapes (grey)", "Keep those shaped like the picture (orange)",
               "Pick the one that is dark inside and white outside (green)",
               "Short gaps (blur from quick head turns) are filled from neighbouring frames"],
@@ -762,26 +929,31 @@ def build(d, out):
               ("Filled in", f"{fmt(sm.get('interpolated_pct'), '{:.1f}')}%")],
              "neon_pipeline.py · border_candidates() · choose_border() · detect_corners()")
 
-    # 4 undistort
     deck.add("Step 2", "Straighten the wide-angle image",
              "The camera is wide-angle, so straight edges come out curved. Straightening first makes the "
              "picture's four corners describe it exactly.",
-             Deck.image(st.s2(mid)[0], "raw vs undistorted"),
+             T([("Picture", Deck.image(st.s2(mid)[0], "raw vs undistorted")),
+                ("Code", code_block("New: an enlarged canvas so nothing at the edge is cut off, and exact point undistortion",
+                                    "neon_pipeline.py · Undistorter · UNDIST_CRIT",
+                                    ("neon_pipeline.py", "# Undistorting stretches", "self.size = "),
+                                    ("neon_pipeline.py", "UNDIST_CRIT = ", "UNDIST_CRIT = ")))]),
              ["Left: the frame's edges bend (green) away from straight lines (red)",
               "Right: after undistortion they're straight", "The gaze point is straightened the same way"],
              [("Found in raw frames", "8%"), ("After straightening", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%")],
              "neon_pipeline.py · Undistorter · undistort_points()")
 
-    # 5 video -> picture
     deck.add("Step 3", "From the video onto the picture",
              "From the four corners, each frame gets its own conversion onto the flat 850 × 612 picture, so "
              "head movement no longer matters.",
-             Deck.clip([st.s3(i)[0] for i in frames], [f"{d.t_of(i):.0f} s" for i in frames]),
+             T([("Picture", Deck.clip([st.s3(i)[0] for i in frames], [f"{d.t_of(i):.0f} s" for i in frames])),
+                ("Code", code_block("One homography per video frame; every gaze sample uses the one of its own frame",
+                                    "neon_pipeline.py · frame_homographies() · map_gaze()",
+                                    ("neon_pipeline.py", "def frame_homographies(", "return Hs"),
+                                    ("neon_pipeline.py", "for f in np.unique(fi):", "xy[m] = apply_h")))]),
              ["Right: the same frame, warped flat", "The gaze point (red) is carried across with it",
               "From here on, everything is in picture coordinates"],
              code="neon_pipeline.py · frame_homographies() · map_gaze()")
 
-    # 6 accuracy + correction
     rows = "".join(f"<li><b>{esc(k)}</b>: {v:.2f}° raw" + (f" → {corr.get('calibration_loo_deg', {}).get(k, np.nan):.2f}° corrected"
                    if corr.get("calibration_loo_deg") else "") + "</li>"
                    for k, v in (corr.get("calibration_raw_deg") or {}).items())
@@ -792,27 +964,32 @@ def build(d, out):
     deck.add("Steps 4–5", "How accurate is the gaze, and fixing it",
              f"Red dots appear at known places. The gap between gaze and dot is the error. A correction "
              f"fitted on the calibration dots removes the systematic part, {honest}.",
-             Deck.toggle([("Raw gaze", Deck.image(st.s4(0)[0], "raw gaze at dots")),
-                          ("Corrected", Deck.image(st.s5(0)[0], "corrected gaze at dots"))]),
+             T([("Raw gaze", Deck.image(st.s4(0)[0], "raw gaze at dots")),
+                ("Corrected", Deck.image(st.s5(0)[0], "corrected gaze at dots")),
+                ("Code", code_block("New: the correction is only kept if it beats no correction on dots it never saw",
+                                    "neon_pipeline.py · fit_gaze_correction()",
+                                    ("neon_pipeline.py", "for i, (n, p, t) in enumerate(dots):", "M = _fit(kind, dots)"),
+                                    ("neon_pipeline.py", "# apply?", 'rep["applied"] = True')))]),
              [f"Error per calibration dot:<ul>{rows}</ul>" if rows else "No dots found",
               "Applied only if it lowers the error; raw positions are kept"],
              [("Before", f"{fmt(corr.get('calibration_raw_median_deg'))}°"),
               ("After", f"{fmt(corr.get('accuracy_deg'))}°")] + val,
              "neon_pipeline.py · measure_accuracy() · fit_gaze_correction()")
 
-    # 7 phases
     counts = d.fm.phase.value_counts().to_dict()
     deck.add("Step 6", "What was on screen, and when",
              "Every fixation is labelled by what the screen showed. Only fixations while the picture was up "
              "go into the analysis.",
-             Deck.image(st.s6(-1)[0], "timeline"),
+             T([("Picture", Deck.image(st.s6(-1)[0], "timeline")),
+                ("Code", code_block("The picture counts as 'on' when the frame contains drawn lines (smoothed over ~0.3 s)",
+                                    "neon_pipeline.py · label_phases()",
+                                    ("neon_pipeline.py", "sm = pd.Series(ink)", "pic_on = sm")))]),
              ["<b>Calibration / validation</b>: during the red dots",
               "<b>Picture</b>: recognised by the drawing inside the frame (curve below)",
               "<b>Blank</b>: frame shown, picture hidden"],
              [(k.capitalize(), f"{v}") for k, v in counts.items()] + [("Picture shown", f"{fmt(sm.get('picture_viewing_s'), '{:.0f}')} s")],
              "neon_pipeline.py · label_phases()")
 
-    # 8 AOIs
     cnt = fa.aoi.value_counts()
     cnt = cnt[[c in d.masks for c in cnt.index]]
     bars = "".join(f"<span>{esc(n)}</span><i style='width:{100 * v / cnt.max():.0f}%;background:rgb{colour(n)[::-1]}'></i><em>{v}</em>"
@@ -820,14 +997,18 @@ def build(d, out):
     deck.add("Step 7", "Which object was looked at?",
              "Each fixation is matched to one of 15 objects. Where outlines overlap, the smaller object wins; "
              "a fixation just outside an outline still counts if it's within the gaze accuracy.",
-             Deck.toggle([("On the picture", Deck.image(aoi_overview(d), "fixations by object")),
-                          ("Counts", f'<div class="bars">{bars}</div>')]),
+             T([("On the picture", Deck.image(aoi_overview(d), "fixations by object")),
+                ("Counts", f'<div class="bars">{bars}</div>'),
+                ("Code", code_block("Smallest object wins; padding = accuracy; CIUs follow the object (also when padded)",
+                                    "neon_pipeline.py · assign_aois()",
+                                    ("neon_pipeline.py", "names = sorted(masks15", "names = sorted(masks15"),
+                                    ("neon_pipeline.py", "hit = next(", "labels.append(near if d"),
+                                    ("neon_pipeline.py", "got = {n for n", "got = {n for n")))]),
              [f"Padding = accuracy: {fmt(sm.get('aoi_padding_deg'))}° ({fmt(sm.get('aoi_padding_px'), '{:.0f}')} px)",
               "Each fixation also gets the 23 content units (CIUs) it belongs to, e.g. Boy → “Boy taking cookie”"],
              [("Most looked at", esc(cnt.index[0]) if len(cnt) else "–"), ("Objects seen", f"{len(cnt)} of 15")],
              "neon_pipeline.py · assign_aois()")
 
-    # 9 speech
     if mn is not None and len(mn) and d.words is not None:
         by_t = {round(r.start_s, 2): (k, r) for k, r in enumerate(mn.itertuples())}
         words = []
@@ -847,7 +1028,13 @@ def build(d, out):
         deck.add("Step 8", "What was said, and where they were looking",
                  "Whisper writes down every word with its time. Click a highlighted word to see what the person "
                  "looked at in the second before saying it.",
-                 vis,
+                 T([("Transcript", vis),
+                    ("Code", code_block("'cookie jar' names the jar; only words while the picture is up; span capped at 5 s",
+                                        "align_speech.py · align()",
+                                        ("align_speech.py", "nxt = toks", "named = \"\""),
+                                        ("align_speech.py", "# instructions / chat", "named = \"\""),
+                                        ("align_speech.py", "since = ", "since = "),
+                                        ("align_speech.py", "\"eye_voice_span_ms\": round", "\"eye_voice_span_ms\": round")))]),
                  ["Object words are picked out (“boy”, “jar”, “water” …)",
                   "Green dots on the right: fixations on the named object",
                   "<b>Eye-voice span</b>: how long before the word they last looked at it"],
@@ -855,17 +1042,19 @@ def build(d, out):
                   ("Eye-voice span", f"{fmt(getf('eye_voice_span_median_ms'), '{:.0f}')} ms")],
                  "align_speech.py · transcribe() · align()")
 
-    # 10 graphs + heatmap
     opts = []
     for lab, fn in (("Gaze vs speech graph", "graphs.png"), ("Heatmap", "heatmap.png")):
         p = d.res / fn
         if p.exists():
             opts.append((lab, Deck.image(cv2.imread(str(p)), lab)))
     if opts:
+        opts.append(("Code", code_block("The same graph measures for the looking order and the speaking order (Ng et al. 2021)",
+                                        "features.py · graph_features()",
+                                        ("features.py", "steps = np.hypot", 'out["quadrant_cross_ratio"]'))))
         deck.add("Step 9", "Looking order vs speaking order",
                  "The objects become points on the picture, linked in the order they were looked at (left) and "
                  "named (right), following Ng et al. (2021). The heatmap shows where the time went.",
-                 Deck.toggle(opts),
+                 T(opts),
                  ["Bigger circle = more often", "Thicker line = that pair followed each other more often",
                   "Green ring = first, red ring = last"],
                  [("Path (gaze)", f"{fmt(getf('gaze_total_path_px'), '{:,.0f}')} px"),
@@ -874,7 +1063,14 @@ def build(d, out):
                   ("Unique (speech)", f"{fmt(getf('speech_unique_nodes'), '{:.0f}')}")],
                  "features.py · graph_features() · draw_graph() · heatmap()")
 
-    # 11 outputs
+    deck.add("Explore", "Click around the data",
+             "Replay the whole viewing, fixation by fixation, with what was being said at the time.",
+             explore(d),
+             ["<b>Play</b> or drag the slider to replay the scanpath",
+              "<b>Click a dot</b>: time, duration, object, CIUs, and how far the correction moved it",
+              "<b>Click anywhere</b> on the picture: which object and CIUs that spot belongs to",
+              "Dot size = fixation duration, colour = object"])
+
     files = [("fixations_aoi.csv", "Every fixation: where on the picture, how long, which object and CIUs"),
              ("features.csv", "One row of numbers per participant for the statistics"),
              ("mentions.csv", "Every object word: looked at before? eye-voice span"),

@@ -176,7 +176,11 @@ After a few seconds a presentation opens in your browser, built from that person
 | 7 Objects | Every fixation coloured by object, or the counts |
 | 8 Speech | The transcript: click a highlighted word to see what was looked at just before |
 | 9 Graphs | Gaze graph vs speech graph, or the heatmap |
+| Explore | **Interactive**: replay the scanpath with the words being spoken; click a dot for its details, or any spot on the picture to see which object and CIUs it belongs to |
 | Result | The files that come out |
+
+Most slides have a **Code** tab with the few lines that do the new part of that step (read from the
+current code every time the presentation is built).
 
 **Controls:** **Next / Back** buttons, the arrow keys or space, or click the dots at the bottom.
 Clips play by themselves: pause or drag the slider.
