@@ -97,7 +97,14 @@ if [[ ! -f "results/$NAME/summary.json" ]]; then
 fi
 python tools/pipeline_demo.py --rec "$REC" --results "results/$NAME"
 EOF
-chmod +x "Start validation.command" "Process participant.command" "Demo pipeline.command" setup.sh
+cat > "Compare groups.command" <<'EOF'
+#!/usr/bin/env bash
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT"
+source .venv/bin/activate
+python tools/group_compare.py
+EOF
+chmod +x "Start validation.command" "Process participant.command" "Demo pipeline.command" "Compare groups.command" setup.sh
 # downloaded files are quarantined by macOS; clear it so the launchers open
 command -v xattr >/dev/null 2>&1 && xattr -dr com.apple.quarantine "$ROOT" 2>/dev/null || true
 

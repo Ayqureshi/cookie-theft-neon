@@ -64,6 +64,9 @@ python tools/features.py --results results/P01
 Or double-click `Start validation.command` and `Process participant.command`.
 `Demo pipeline.command` (`tools/pipeline_demo.py`) builds a self-contained click-through presentation
 (`results/<PID>/demo.html`) of every stage on a processed participant.
+`Compare groups.command` (`tools/group_compare.py`) opens a local app: pick recordings from Pupil Cloud,
+download and process them, assign groups, and compare heatmaps of one person, the whole sample, or group vs
+group (with a difference map), plus looking time per object and key numbers per group.
 
 The self-test builds a synthetic Neon recording with known ground truth (`tools/make_synthetic_recording.py`):
 a moving wide-angle camera, calibration and validation dots, and a gaze error that grows towards the bottom

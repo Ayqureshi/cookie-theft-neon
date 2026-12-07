@@ -8,6 +8,7 @@ __pycache__/
 data/
 results/
 validations.csv
+groups.csv
 *.mp4
 
 # model weights (downloaded automatically)

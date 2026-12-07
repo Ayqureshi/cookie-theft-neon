@@ -29,6 +29,11 @@ picture and assigned to content-information-unit (CIU) areas of interest.
 - `tools/pipeline_demo.py` – builds `results/<PID>/demo.html`, a self-contained step-by-step walkthrough (stages →
   sub-steps, frame picker, code per step, Explore) of steps 0–9 on a processed participant (`Demo pipeline.command`). Contains participant data + the picture:
   never publish it. Uses PyAV for exact frame access: OpenCV's seek lands up to ±8 frames off on Neon videos.
+- `tools/group_compare.py` – local web app on 127.0.0.1 (`Compare groups.command`): lists Pupil Cloud recordings
+  (token stays server-side), downloads + processes them as data/<PID> (cloud_id.txt links folder ↔ recording), groups in
+  `groups.csv` (git-ignored), compares heatmaps (per-person density normalised to sum 1, 1° smoothing; one colour
+  scale for maps shown together; A−B difference map), looking-time share per object, key features per group.
+  Deep links: `#cmp/all`, `#cmp/one/<PID>`, `#cmp/grp/<A>/<B>`.
 - `tools/make_synthetic_recording.py` – synthetic Neon export with ground truth (for testing).
 - `tools/make_aoi_masks.py` – turns per-CIU layer PNGs into masks/polygons/centroids.
 - `aoi_template/` – FROZEN AOI template: `cookie_theft.png` (850×612), `masks/` (15 object CIUs),

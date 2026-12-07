@@ -195,3 +195,35 @@ frame); pick a dot, a held-out dot or a CIU from the buttons; click words in the
 
 The walkthrough is one file, `results/<PID>/demo.html`, that works offline on any computer. It contains
 participant data and the copyrighted picture: **keep it private, don't upload it.**
+
+---
+
+## Part 6 – Compare people and groups
+
+Double-click **`Compare groups.command`**. A page opens in your browser (it runs only on this Mac; keep the
+small terminal window open while you use it, close it to stop).
+
+**1 Recordings** – your Pupil Cloud recordings (choose the workspace at the top).
+1. Tick the recordings to add.
+2. Type a **participant ID** (e.g. `P02`) and a **group** (e.g. `control` or `patient`) for each.
+3. Optional: tick **also transcribe speech** (needed for the speech numbers; ~2 min extra each).
+4. Click **Download & process**. Each takes a few minutes; progress is shown below. Already processed
+   recordings show "processed as P…".
+
+If you also have the presenter log for a session, copy it into `data/<PID>/` before processing.
+
+**2 Participants** – everyone processed so far, with quality checks (green = fine):
+picture found ≥ 95%, accuracy ≤ 1.5°, slippage ≤ 0.5°. Set or change groups here, then **Save groups**.
+
+**3 Compare** – choose a view and click **Show**:
+
+| View | What you get |
+|---|---|
+| One person | that participant's heatmap |
+| Whole sample | the average heatmap of everyone |
+| Group vs group | group A and group B side by side (same colour scale) + a **difference map** (red = A looked more there, blue = B), share of looking time per object for both groups, key numbers (mean ± SD) |
+
+Every person counts equally in an average, however long they looked. The comparison is descriptive: with
+small groups, don't read the differences as statistically meaningful.
+
+Groups are saved in `groups.csv` (this Mac only, never uploaded).
