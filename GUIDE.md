@@ -181,6 +181,12 @@ one is expanded with its explanation, this recording's numbers and a **Show the 
 | 9 Graphs | the two sequences → the graphs → the numbers → heatmap |
 | Explore | replay the viewing; click dots or any spot on the picture |
 
+**Three levels of explanation**, so it works for any audience: every step starts with one or two plain
+sentences (underlined words explain themselves when you point at them). **How it works exactly** opens the
+technical version (methods, thresholds), **Show the code** the actual lines. Each stage also has
+**Common questions** with short answers (e.g. "Isn't fitting the correction on the dots cheating?"), and the
+Overview has a glossary.
+
 **Interactive parts:** pick one of 8 frames from the strip (stages 0, 1, 3: every sub-step updates for that
 frame); pick a dot, a held-out dot or a CIU from the buttons; click words in the transcript; the Explore stage.
 

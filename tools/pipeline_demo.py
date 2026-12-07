@@ -674,18 +674,24 @@ class Book:
         self.imgs[k] = jpg(im, max_w, q)
         return k
 
-    def stage(self, key, title, intro, frames=None):
-        st = {"key": key, "title": title, "intro": intro, "frames": frames, "subs": []}
+    def stage(self, key, title, intro, frames=None, faq=None):
+        st = {"key": key, "title": title, "intro": intro, "frames": frames, "subs": [], "faq": faq or []}
         self.stages.append(st)
         return st
 
     @staticmethod
     def sub(st, title, text, *, img=None, per_frame=None, variants=None, html_=None, stats=None,
-            note_per_frame=None, code=None):
+            note_per_frame=None, code=None, tech=None):
         st["subs"].append({"title": title, "text": text, "img": img, "pf": per_frame, "var": variants,
-                           "html": html_, "stats": stats or [], "npf": note_per_frame, "code": code})
+                           "html": html_, "stats": stats or [], "npf": note_per_frame, "code": code, "tech": tech})
+
+    TABS = {"start": "Overview", "find": "1 Find", "undistort": "2 Straighten", "map": "3 Map", "acc": "4 Accuracy",
+            "corr": "5 Correct", "phases": "6 Timing", "aoi": "7 Objects", "speech": "8 Speech", "graphs": "9 Graphs",
+            "explore": "Explore", "result": "Result"}
 
     def write(self, path, title):
+        for st in self.stages:
+            st["tab"] = self.TABS.get(st["key"], st["title"])
         data = json.dumps({"imgs": self.imgs, "stages": self.stages}).replace("</", "<\\/")
         Path(path).write_text(PAGE.replace("%%TITLE%%", esc(title)).replace("%%DATA%%", data), encoding="utf-8")
 
@@ -1106,6 +1112,26 @@ def transcript_html(d, st):
     return " ".join(parts), imgs
 
 
+GLOSSARY = {
+    "gaze": "Where the eyes point. Neon reports it as a point in the scene video, ~200 times a second.",
+    "fixation": "A moment (typically 0.1–0.5 s) when the eyes rest on one spot. Most analyses count fixations.",
+    "scene camera": "The small front camera on the glasses that films what the person sees.",
+    "homography": "A 3×3 matrix that maps points from one flat view to another – here from the video onto the picture.",
+    "degree of visual angle": "Size as seen by the eye. 1° is roughly a thumbnail at arm's length.",
+    "AOI": "Area of interest: a hand-drawn outline of one object in the picture (15 of them).",
+    "CIU": "Content information unit: a piece of picture content (23), e.g. 'Boy' or 'Boy taking the cookie'.",
+    "calibration dots": "5 red dots shown with key C; used to fit the gaze correction.",
+    "validation dots": "5 red dots at other places (key V); used only to measure accuracy after the correction.",
+    "padding": "A margin around each outline the size of the tracking accuracy, so near-misses still count.",
+    "eye-voice span": "How long before naming an object the person last started looking at it.",
+}
+
+
+def G(term, shown=None):
+    """A glossary term: dotted underline with the definition on hover."""
+    return f'<abbr title="{esc(GLOSSARY[term])}">{esc(shown or term)}</abbr>'
+
+
 def build(d, out):
     st, sm, B = Steps(d), d.summ, Book()
     corr, fa, mn = d.corr, d.fa, d.mentions
@@ -1116,66 +1142,103 @@ def build(d, out):
     flabels = [f"{d.t_of(i):.0f} s" for i in fidx]
     thumbs = [B.img(cv2.resize(d.frames.get(i), (240, 180)), 240, 70) for i in fidx]
     mid = fidx[len(fidx) // 2]
+    acc_deg = fmt(sm.get("accuracy_deg"))
     print("  stage 0-1 ...")
 
-    # ---- 0 overview + inputs
-    S = B.stage("start", "Overview", f"One recording ({pid}) from raw glasses data to graphs.")
+    # ================================================================ overview
+    S = B.stage("start", "Overview", "What this pipeline does, in one sentence: it works out <b>what someone looked "
+                f"at</b> on the Cookie Theft picture and <b>lines it up with what they said</b>. Recording: {pid}.",
+                faq=[("Why mobile eye tracking instead of a screen-based tracker?",
+                      "People can move their head and talk naturally, like in a clinic. The price is that the picture "
+                      "has to be found in the head-mounted video first (stage 1)."),
+                     ("How long does processing take?", "A few minutes per participant on a laptop, from one double-click."),
+                     ("Is anything uploaded?", "No. Everything runs on this Mac. Recordings and results never go to GitHub.")])
     flow = "".join(f'<div class="fl"><b>{t}</b><span>{x}</span></div>' for t, x in [
-        ("1 Find the picture", "black frame in every video frame"), ("2 Undistort", "straighten the wide-angle lens"),
-        ("3 Video → picture", "one conversion per frame"), ("4 Accuracy", "error at the dots"),
-        ("5 Correction", "fit on C, test honestly"), ("6 Phases", "what was on screen"),
-        ("7 Objects", "fixation → object + CIUs"), ("8 Speech", "words ↔ gaze"), ("9 Graphs", "look order vs speech order")])
-    B.sub(S, "The pipeline", "Nine stages. Each is broken into the small steps the code actually performs — "
-          "use <b>Next</b> (or →) to walk through them, and the tabs at the top to jump.",
+        ("1 Find the picture", "in the glasses' video"), ("2 Straighten", "the wide-angle image"),
+        ("3 Map onto the picture", "video point → picture point"), ("4 Measure accuracy", "with red dots"),
+        ("5 Correct", "the tracker's systematic error"), ("6 When was it on screen", "keep only picture time"),
+        ("7 Which object", "fixation → object"), ("8 Speech", "words lined up with gaze"),
+        ("9 Graphs", "looking order vs talking order")])
+    B.sub(S, "The nine stages", "Each stage is split into small steps. Press <b>Next</b> to walk through them. "
+          "Every step has a plain explanation; open <b>How it works exactly</b> for the technical version.",
           html_=f'<div class="flow">{flow}</div>',
           stats=[("Recording", f"{d.t_of(len(d.rec['frame_ts']) - 1):.0f} s"),
-                 ("Picture found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%"),
-                 ("Accuracy", f"{fmt(sm.get('accuracy_deg'))}°"), ("Picture fixations", f"{sm.get('picture_fixations', '–')}"),
-                 ("Object words", f"{len(mn) if mn is not None else '–'}"),
-                 ("Looked before naming", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%")])
+                 ("Picture found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}% of frames"),
+                 ("Accuracy", f"{acc_deg}°"), ("Fixations on the picture", f"{sm.get('picture_fixations', '–')}"),
+                 ("Objects named", f"{len(mn) if mn is not None else '–'}"),
+                 ("…looked at just before", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%")])
+    gl = "".join(f"<tr><td>{esc(k)}</td><td>{esc(v)}</td></tr>" for k, v in GLOSSARY.items())
+    B.sub(S, "Words used here", "Underlined words in the explanations show their meaning when you point at them. "
+          "Here they all are.", html_=f'<table class="files gloss">{gl}</table>')
     B.sub(S, "What the glasses record",
-          "The scene camera films what's in front of the person; Neon reports gaze as a point <i>in that video</i> "
-          "(yellow), ~200 times a second. Nothing is known about the picture yet. Pick a frame below.",
+          f"The glasses' {G('scene camera')} films what the person sees, and the tracker says where they look "
+          f"<i>in that video</i> (red circle). At this point nothing is known about the picture.",
+          tech="Neon export: scene video (~30 fps, 1600 × 1200), gaze.csv (~200 Hz, scene-camera pixels), "
+               "fixations.csv (Neon's own fixation detection), world_timestamps.csv (one timestamp per frame, ns), "
+               "scene_camera.json (camera matrix + 8 distortion coefficients, factory calibration per device). "
+               "Columns are matched by name, so slightly different export versions still load.",
           per_frame=[B.img(st.s0(i)[0]) for i in fidx],
-          stats=[("Frames", f"{len(d.frames):,}"), ("Gaze samples", f"{len(d.rec['gaze']):,}"),
+          stats=[("Video frames", f"{len(d.frames):,}"), ("Gaze points", f"{len(d.rec['gaze']):,}"),
                  ("Fixations", f"{len(d.rec['fix']):,}")],
-          code=code("Reading the export (columns found by name, so export versions don't matter)",
-                    "neon_pipeline.py · load_recording()", ("neon_pipeline.py", "def _col(", "raise KeyError")))
+          code=code("Columns found by name", "neon_pipeline.py · load_recording()", ("neon_pipeline.py", "def _col(", "raise KeyError")))
     S["frames"] = {"labels": flabels, "thumbs": thumbs}
 
-    # ---- 1 find the picture
+    # ================================================================ 1 find
     per, notes = stage1_images(B, d, fidx)
     S = B.stage("find", "1 Find the picture",
-                "The head moves, so the picture is somewhere else in every frame. Pick a frame and step through "
-                "how the code finds it.", {"labels": flabels, "thumbs": thumbs})
-    B.sub(S, "The raw frame", "This is what the camera recorded. Note the curved edges near the sides: that is "
-          "the wide-angle lens (stage 2).", per_frame=per["a"])
-    B.sub(S, "Straighten it first", "The frame is undistorted onto a larger canvas so straight edges are straight "
-          "and nothing near the edge is cut off. All searching happens in this image.", per_frame=per["b"],
-          code=code("Enlarged canvas, same focal length", "neon_pipeline.py · Undistorter",
-                    ("neon_pipeline.py", "# Undistorting stretches", "self.size = ")))
-    B.sub(S, "Mark everything dark", "An adaptive threshold marks pixels clearly darker than their surroundings "
-          "(white here). The thick black frame becomes a clean white ring.", per_frame=per["c"],
-          code=code("Adaptive threshold + closing", "neon_pipeline.py · border_candidates()",
+                "The person moves their head, so the picture appears somewhere different in every video frame. "
+                "The thick black frame around it makes it easy to find. Pick a frame below and follow along.",
+                {"labels": flabels, "thumbs": thumbs},
+                faq=[("Why a black frame and not printed markers (QR-style codes)?",
+                      "The frame is part of the stimulus, so nothing extra has to be stuck on the screen, and its four "
+                      "corners are exactly what stage 3 needs."),
+                     ("What if the picture isn't found in a frame?",
+                      "Short gaps (up to 6 frames, ~0.2 s, usually blur from a quick head turn) are filled from the "
+                      "frames around them. Longer gaps stay empty, and gaze from those moments is left out."),
+                     ("Does it work when the head turns?",
+                      "Yes – the frame is searched for in every frame. A sideways view of up to ~30° still passes the "
+                      "shape check."),
+                     ("Would AI object detection (YOLO) help?",
+                      "It's built in as an option. On this recording it couldn't help: where detection failed, there was "
+                      "no frame-shaped outline at all (blur, camera start-up).")])
+    B.sub(S, "The raw video frame", "This is exactly what the camera recorded.",
+          tech="Note the curved edges towards the sides: that's lens distortion (stage 2).", per_frame=per["a"])
+    B.sub(S, "Straighten it", "First the image is straightened, so the frame's straight edges look straight.",
+          tech="Undistorted with the scene camera's intrinsics onto an enlarged canvas (same focal length, so no "
+               "resolution is lost in the centre; the periphery that undistortion pushes outwards isn't cropped).",
+          per_frame=per["b"],
+          code=code("Enlarged canvas", "neon_pipeline.py · Undistorter", ("neon_pipeline.py", "# Undistorting stretches", "self.size = ")))
+    B.sub(S, "Mark the dark parts", "Everything clearly darker than its surroundings is marked white. The black "
+          "frame becomes a clean white ring.",
+          tech="Gaussian blur (5 px) → adaptive mean threshold (51 px block, offset 25) → morphological closing (3 px). "
+               "Adaptive, so it copes with uneven lighting and screen glare.",
+          per_frame=per["c"],
+          code=code("Adaptive threshold", "neon_pipeline.py · border_candidates()",
                     ("neon_pipeline.py", "blk = cv2.adaptiveThreshold", "cnts, _ = cv2.findContours")))
-    B.sub(S, "Find four-cornered shapes", "Outlines of the white regions are simplified; those with exactly four "
-          "corners, convex, and of reasonable size are candidates.", per_frame=per["d"], note_per_frame=notes["d"],
-          code=code("Keep convex quadrilaterals", "neon_pipeline.py · border_candidates()",
+    B.sub(S, "Find four-cornered shapes", "The outlines of the white areas are traced; the ones with four corners "
+          "are candidates.",
+          tech="Contours are simplified (Douglas–Peucker, 2% of perimeter); kept if exactly 4 vertices, convex, and "
+               "0.5–70% of the image area. Corners are ordered top-left, top-right, bottom-right, bottom-left.",
+          per_frame=per["d"], note_per_frame=notes["d"],
+          code=code("Convex quadrilaterals", "neon_pipeline.py · border_candidates()",
                     ("neon_pipeline.py", "for c in cnts:", "q = order_corners(q)")))
-    B.sub(S, "Right shape?", "A candidate must have the picture's width/height ratio (±25%, which allows a 30° "
-          "oblique view). This rejects the monitor bezel (16:9) and other rectangles.", per_frame=per["e"],
-          note_per_frame=notes["e"],
-          code=code("Aspect check", "neon_pipeline.py · border_candidates()",
-                    ("neon_pipeline.py", "# outer-edge aspect", "continue")))
-    B.sub(S, "Dark inside, white outside", "For each remaining shape: mean brightness just outside the edge (blue "
-          "band, the white margin) minus just inside (red band, the black frame). The highest wins if it beats "
-          f"{npl.MIN_CONTRAST} grey levels; its corners are then refined to sub-pixel precision.",
+    B.sub(S, "Is it the right shape?", "The picture is wider than tall in a known ratio. Shapes that are too wide or "
+          "too narrow – like the monitor's edge – are thrown out.",
+          tech="Width/height of the outer edge must be within ±25% of the expected ratio (picture + border). ±25% "
+               "allows viewing the screen up to ~30° from the side. A 16:9 monitor bezel is ~30% off and fails.",
+          per_frame=per["e"], note_per_frame=notes["e"],
+          code=code("Aspect check", "neon_pipeline.py · border_candidates()", ("neon_pipeline.py", "# outer-edge aspect", "continue")))
+    B.sub(S, "Dark inside, white outside?", "The real frame is black on the inside of its edge and white on the "
+          "outside (the margin). The shape with the strongest difference wins.",
+          tech=f"Score = mean grey level in a thin band just outside the edge (blue) minus just inside (red); band width "
+               f"0.6% of the shape's width. Must be ≥ {npl.MIN_CONTRAST} grey levels. A small penalty for jumping far from the "
+               "previous frame's corners keeps the choice stable. Corners are then refined to sub-pixel accuracy.",
           per_frame=per["f"], note_per_frame=notes["f"],
-          code=code("Contrast score and choice", "neon_pipeline.py · border_candidates() · choose_border()",
+          code=code("Score and choose", "neon_pipeline.py",
                     ("neon_pipeline.py", "band = max(2, int(0.006 * wq))", "out.append((q, float"),
                     ("neon_pipeline.py", "if mode == \"border\":", "return (q, \"border\")")))
-    B.sub(S, "Across the whole recording", "Repeated for every frame. Gaps of up to 6 frames (motion blur from "
-          "quick head turns) are filled in from the neighbours; longer gaps stay missing.",
+    B.sub(S, "The whole recording", "This is repeated for every frame of the recording.",
+          tech="Gaps ≤ 6 frames are linearly interpolated between the corners on either side; longer gaps stay missing.",
           img=B.img(status_strip(d)),
           stats=[("Found", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%"), ("Filled in", f"{fmt(sm.get('interpolated_pct'), '{:.1f}')}%"),
                  ("Missing", f"{fmt(sm.get('missing_pct'), '{:.1f}')}%")],
@@ -1183,197 +1246,318 @@ def build(d, out):
                     ("neon_pipeline.py", "# interpolate short gaps", "status[j] = \"interpolated\"")))
 
     print("  stage 2-3 ...")
-    # ---- 2 undistort
+    # ================================================================ 2 undistort
     errmap, emax, ecorn, Rg = iteration_error_map(d, mid)
-    S = B.stage("undistort", "2 Undistort", "Why the lens matters, and the two fixes that made the real data work.")
-    B.sub(S, "The lens bends straight lines", "A straight grid in the real world, drawn as this camera sees it. "
-          "Lines bow outwards more and more towards the edges.", img=B.img(distortion_grid(d, mid)))
-    B.sub(S, "Raw vs straightened", "Left: the picture's edge (green) bows away from straight lines between its "
-          "corners (red). Right: after undistortion it is straight, so four corners describe it exactly.",
+    S = B.stage("undistort", "2 Straighten the image", "The camera has a wide-angle lens, which bends straight lines. "
+                "Undoing that was the key to making real recordings work.",
+                faq=[("Why not just use the raw image?",
+                      "Then the picture's edges are curved, four corners don't describe it, and the search fails: on the "
+                      "first real recording the picture was found in only 8% of raw frames."),
+                     ("Does straightening change the gaze data?",
+                      "It changes the coordinates, not the information: every gaze point is moved exactly as the image is, "
+                      "so it still points at the same thing."),
+                     ("Where does the lens information come from?",
+                      "Each Neon is calibrated at the factory; the numbers come with every recording (scene_camera.json).")])
+    B.sub(S, "The lens bends straight lines", "This straight grid, as the camera sees it: the further from the "
+          "centre, the more the lines bow.",
+          tech="Grid drawn in undistorted coordinates and mapped into the raw image with the camera model "
+               "(cv2.projectPoints with the 8 radial/tangential coefficients).",
+          img=B.img(distortion_grid(d, mid)))
+    B.sub(S, "Before and after", "Left: the picture's edge curves away from a straight line. Right: straightened.",
+          tech="Raw frame vs undistorted frame; the gaze point (magenta) is undistorted with the same model.",
           img=B.img(st.s2(mid)[0]),
-          stats=[("Found in raw frames", "8%"), ("Straightened", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%")])
-    B.sub(S, "Exact point undistortion", "Gaze points are undistorted with an iterative method. OpenCV's default "
-          "stops after 5 iterations: fine in the centre, increasingly off towards the edges (the map). The "
-          "picture's corners are undistorted the same way and lie further out than the gaze (green circle). "
-          "The pipeline uses 100 iterations, which is exact in both regions.",
+          stats=[("Found, raw frames", "8%"), ("Found, straightened", f"{fmt(sm.get('detected_pct'), '{:.1f}')}%")])
+    B.sub(S, "Getting the points exactly right", "Points are straightened by repeated small corrections. The "
+          "standard setting stops too early near the edges, so the pipeline keeps going until it's exact.",
+          tech=f"OpenCV's undistortPoints iterates 5 times by default. Map: its error vs. 100 iterations. In this "
+               f"recording the gaze stayed central (white circle, ≤ {emax:.3f} px error), but the picture's corners lie "
+               f"further out (green circle, up to {ecorn:.2f} px). Those corners define stage 3's mapping, so the fix matters there.",
           img=B.img(errmap),
-          stats=[("Default, gaze region", f"≤ {emax:.3f} px"), ("Default, corner region", f"≤ {ecorn:.2f} px"),
-                 ("With 100 iterations", "< 0.001 px")],
-          code=code("100 iterations", "neon_pipeline.py · undistort_points()",
+          stats=[("Gaze region", f"≤ {emax:.3f} px"), ("Corner region", f"≤ {ecorn:.2f} px"), ("Pipeline", "< 0.001 px")],
+          code=code("100 iterations", "neon_pipeline.py",
                     ("neon_pipeline.py", "UNDIST_CRIT = ", "UNDIST_CRIT = "),
                     ("neon_pipeline.py", "def undistort_points(", "return cv2.undistortPoints")))
 
-    # ---- 3 video -> picture
-    S = B.stage("map", "3 Video → picture", "Four corners per frame are enough to map any point in the video onto "
-                "the flat picture.", {"labels": flabels, "thumbs": thumbs})
-    B.sub(S, "Four corners in the video", "The frame's corners from stage 1 (top-left, top-right, bottom-right, "
-          "bottom-left), in video pixels.", per_frame=[B.img(corners_frame(d, i)) for i in fidx])
-    B.sub(S, "…and where they belong on the picture", "The same four corners on the 850 × 612 template. The frame "
-          f"sits {-d.outer[0, 0]:.0f} px outside the picture (measured from the video: border = "
-          f"{d.ratio:.4f} × picture width).", img=B.img(template_corners(d)))
-    B.sub(S, "One conversion per frame", "Four point pairs define a homography: a 3 × 3 matrix that maps every "
-          "point in this frame onto the picture. Here the whole frame is pushed through it.",
+    # ================================================================ 3 map
+    S = B.stage("map", "3 Map onto the picture", "Once the picture's four corners are known in a frame, any point in "
+                "that frame can be placed on the picture.", {"labels": flabels, "thumbs": thumbs},
+                faq=[("Why are four corners enough?",
+                      "A flat surface seen from any angle can be 'unwarped' from four known points. A monitor is flat, "
+                      "so this is exact (apart from detection noise)."),
+                     ("Why one mapping per frame?",
+                      "The head moves all the time, so the picture's position changes from frame to frame. Each gaze "
+                      "point uses the mapping of the video frame closest in time."),
+                     ("What units are the results in?",
+                      "Pixels of the 850 × 612 picture – the same for every participant, whatever screen or distance.")])
+    B.sub(S, "Four corners in the video", "Where the frame's corners are in this video frame.",
+          tech="From stage 1, converted back to raw (distorted) camera pixels for storage (corners.csv).",
+          per_frame=[B.img(corners_frame(d, i)) for i in fidx])
+    B.sub(S, "Where they belong on the picture", "The same four corners on the standard picture.",
+          tech=f"The frame's outer edge lies {-d.outer[0, 0]:.0f} px outside the 850 × 612 picture. Its width relative to "
+               f"the picture ({d.ratio:.4f}) comes from the presenter log, or – as here – is measured from the video.",
+          img=B.img(template_corners(d)))
+    B.sub(S, "Unwarp", f"From these four pairs, a {G('homography', 'mapping')} is calculated that lays the video "
+          "frame flat onto the picture. The gaze point (red) moves with it.",
+          tech="Perspective transform from the 4 undistorted corners to the 4 template corners (exact solution for 4 "
+               "point pairs). Gaze samples are undistorted and mapped with the homography of their nearest frame.",
           per_frame=[B.img(st.s3(i)[0]) for i in fidx], note_per_frame=[homography_text(d, i) for i in fidx],
-          code=code("A homography per frame, applied to the gaze of that frame", "neon_pipeline.py",
+          code=code("A homography per frame", "neon_pipeline.py",
                     ("neon_pipeline.py", "def frame_homographies(", "return Hs"),
                     ("neon_pipeline.py", "for f in np.unique(fi):", "xy[m] = apply_h")))
 
     print("  stage 4-5 ...")
-    # ---- 4 accuracy
-    S = B.stage("acc", "4 Accuracy", "Dots at known places show how far off the gaze is.")
+    # ================================================================ 4 accuracy
+    S = B.stage("acc", "4 Measure accuracy", "Red dots at known places show how far off the tracker is.",
+                faq=[("Why measure in degrees?",
+                      f"Degrees describe what the eye sees, independent of screen size and distance, so studies can be "
+                      f"compared. Here 1° = {d.ppd:.1f} picture pixels."),
+                     ("Is this accuracy good?",
+                      "Head-mounted trackers like Neon typically reach about 1.3–1.8°; desk-mounted ones about 0.5°. "
+                      "A few objects in the Cookie Theft picture are smaller than 2°, so this matters (stage 7)."),
+                     ("Doesn't Neon need calibration?",
+                      "No – it works out of the box. The dots here don't calibrate the tracker; they measure it, and "
+                      "let us correct what we measure (stage 5)."),
+                     ("Calibration vs validation dots?",
+                      f"{G('calibration dots', 'Calibration dots')} (key C) are used to fit the correction. "
+                      f"{G('validation dots', 'Validation dots')} (key V) are at other places and only used to check it.")])
     dfr = dot_frames(d)
     if dfr:
-        B.sub(S, "Find the dot", "During C and V, a red dot is shown. It is found by colour and roundness in each "
-              "frame, mapped onto the picture (stage 3) and named by where it is – which also tells calibration "
-              "from validation dots. Pick a dot.", variants=[(n, B.img(f)) for n, f in dfr],
-              code=code("Name the dot by its position", "neon_pipeline.py · measure_accuracy()",
+        B.sub(S, "Find the red dot", "During the dots, the red dot is found in the video and compared with where the "
+              "person was looking. Pick a dot.",
+              tech="Red found by colour (HSV hue ≈ 0/180, saturation > 120) and roundness (area/circle > 0.4), mapped to "
+                   "the picture (stage 3) and named by its position – so calibration and validation dots are told apart "
+                   "without needing the log.",
+              variants=[(n, B.img(f)) for n, f in dfr],
+              code=code("Name the dot by position", "neon_pipeline.py · measure_accuracy()",
                         ("neon_pipeline.py", "d = find_red_dot(frame)", "dots.append((i, du[0], name))")))
-    B.sub(S, "Error at every dot", "All gaze samples while each dot was shown (the first 0.3 s are skipped while "
-          "the eyes move to it). The error is the angle between gaze and dot.", img=B.img(st.s4(0)[0]),
-          stats=[(r.target, f"{r.error_deg:.2f}°") for r in d.acc.itertuples()][:6] if d.acc is not None else [])
-    B.sub(S, "Why degrees?", f"Degrees of visual angle don't depend on screen size or distance. Here 1° = "
-          f"{d.ppd:.1f} picture pixels, measured from the camera geometry. The gaze is consistently "
-          "<b>left and low</b>, and worse at the bottom – a systematic error, which means it can be corrected.",
+    B.sub(S, "The error at each dot", "The red specks are where the person looked while each dot was shown; the "
+          "number is how far off that was.",
+          tech=f"First 0.3 s of each dot skipped (the eyes are still moving there). Error = median angle between the gaze "
+               f"ray and the dot ray, from the camera model, in {G('degree of visual angle', 'degrees')}.",
+          img=B.img(st.s4(0)[0]),
+          stats=[(r.target.replace("_", " "), f"{r.error_deg:.2f}°") for r in d.acc.itertuples()][:6] if d.acc is not None else [])
+    B.sub(S, "A pattern, not noise", "The tracker is consistently a little <b>left and low</b> – more so at the "
+          "bottom. A consistent error can be corrected.",
+          tech="Arrows: median raw gaze → target for each calibration dot. A systematic, position-dependent offset "
+               "(here roughly a shift plus a vertical stretch) is what an affine correction can remove.",
           img=B.img(correction_arrows(d)))
 
-    # ---- 5 correction
-    S = B.stage("corr", "5 Correction", "Remove the systematic part of the error – and prove it helps.")
+    # ================================================================ 5 correction
+    S = B.stage("corr", "5 Correct the error", "Remove the consistent part of the tracker's error – and check "
+                "honestly that it really helps.",
+                faq=[("Isn't fitting the correction on the dots cheating?",
+                      "It would be if we judged it on the same dots. So it's judged on dots it never saw: the validation "
+                      "dots, or (without them) by leaving each calibration dot out in turn."),
+                     ("Why this kind of correction?",
+                      "The error here is a shift plus a stretch that grows towards the bottom. A plain shift can't fix "
+                      "that; an affine correction (shift, stretch, slight rotation) can, with only 6 numbers."),
+                     ("Can it make things worse?",
+                      "If it doesn't lower the error on unseen dots, it isn't applied, and the original positions are "
+                      "always kept alongside."),
+                     ("What if the glasses slip during the session?",
+                      "Then the correction from the start no longer fits. Showing the validation dots again at the end "
+                      "reveals that (reported as 'drift').")])
     Mfull = corr.get("matrix_3x2")
-    B.sub(S, "Fit a correction", "An affine correction (shift + scale + rotation) is fitted on the calibration dots "
-          "so the gaze lands on them. What it does here:<br><br>" + affine_text(Mfull, d.ppd),
+    B.sub(S, "Fit a correction", "A small adjustment is calculated that moves the gaze onto the calibration dots.",
+          tech="Affine least-squares fit (6 parameters) from all gaze samples at the calibration dots to the dot "
+               "positions, in picture pixels. Here:<br>" + affine_text(Mfull, d.ppd),
           img=B.img(st.s5(0)[0]),
-          code=code("Least-squares affine fit", "neon_pipeline.py · _fit()", ("neon_pipeline.py", "def _fit(", "return M")))
+          code=code("Least squares", "neon_pipeline.py · _fit()", ("neon_pipeline.py", "def _fit(", "return M")))
     loo = loo_images(d)
     if loo:
-        B.sub(S, "Honest test: leave one out", "A correction always fits the dots it was made from. So for each dot, "
-              "fit on the <b>other four</b> and test on the held-out one. Pick the dot to hold out.",
-              variants=[(f"{n} {e0:.2f}° → {e1:.2f}°", B.img(im)) for n, im, e0, e1 in loo],
-              stats=[("Mean raw", f"{np.mean([x[2] for x in loo]):.2f}°"), ("Mean held-out", f"{np.mean([x[3] for x in loo]):.2f}°")],
+        B.sub(S, "Test it on a dot it hasn't seen", "Take one dot away, fit the correction on the rest, and see how "
+              "well it does on the missing one. Pick which dot to leave out.",
+              tech="Leave-one-out over the calibration dots: 5 fits on 4 dots each, each scored on the held-out dot. "
+                   "Purple + = held out, red = raw gaze, blue = corrected.",
+              variants=[(f"{n.replace('_', ' ')}: {e0:.2f}° → {e1:.2f}°", B.img(im)) for n, im, e0, e1 in loo],
+              stats=[("Average before", f"{np.mean([x[2] for x in loo]):.2f}°"), ("Average after", f"{np.mean([x[3] for x in loo]):.2f}°")],
               code=code("Leave-one-out", "neon_pipeline.py · fit_gaze_correction()",
                         ("neon_pipeline.py", "for i, (n, p, t) in enumerate(dots):", "M = _fit(kind, dots)")))
     vr = corr.get("validation_runs", [])
-    B.sub(S, "Keep it only if it helps", ("With validation dots (key V), the correction is judged on those instead – "
-          "dots it never saw – at the start and the end of the session (the end shows if the glasses slipped). "
-          if not vr else "Judged on the validation dots, which the fit never saw. ") +
-          f"Here: <b>{'applied' if corr.get('applied') else 'not applied'}</b>, judged on "
-          f"{str(corr.get('decided_on', '–')).replace('_', ' ')}. Raw positions are always kept.",
+    B.sub(S, "Use it only if it helps", f"The correction is applied only if it improved the unseen dots. Here it "
+          f"{'did' if corr.get('applied') else 'did not'}, so it is {'used' if corr.get('applied') else 'not used'}.",
+          tech=f"Decision basis: {str(corr.get('decided_on', '–')).replace('_', ' ')}. With validation dots (key V) the "
+               "decision uses those; validation at the start vs. the end gives 'drift' (slippage). The accuracy that "
+               f"sets the {G('padding')} in stage 7 is the error after correction on unseen dots.",
           html_="<div class='big'>" + f"{fmt(corr.get('calibration_raw_median_deg'))}° → {fmt(corr.get('accuracy_deg'))}°" + "</div>",
-          stats=[(f"Validation {v['when']}", f"{fmt(v['raw_median_deg'])}° → {fmt(v['corrected_median_deg'])}°") for v in vr]
-          + [("Drift", f"{fmt(corr.get('drift_deg'))}°")] if vr else [("Padding from", str(corr.get('accuracy_source', '–')).replace('_', ' '))],
-          code=code("The decision", "neon_pipeline.py · fit_gaze_correction()",
-                    ("neon_pipeline.py", "# apply?", 'rep["applied"] = True')))
+          stats=([(f"Validation {v['when']}", f"{fmt(v['raw_median_deg'])}° → {fmt(v['corrected_median_deg'])}°") for v in vr]
+                 + [("Drift", f"{fmt(corr.get('drift_deg'))}°")]) if vr else
+                [("Measured on", str(corr.get('accuracy_source', '–')).replace('_', ' '))],
+          code=code("The decision", "neon_pipeline.py · fit_gaze_correction()", ("neon_pipeline.py", "# apply?", 'rep["applied"] = True')))
     lim, nch, ntot, pairs = label_change_image(d)
-    B.sub(S, "What it changes", f"Every picture fixation moved from its raw to its corrected position. {nch} of "
-          f"{ntot} land on a different object (red).", img=B.img(lim),
-          stats=[(k, str(v)) for k, v in pairs.items()])
+    B.sub(S, "What changed", f"Every fixation moved a little. {nch} of {ntot} now land on a different object "
+          "(red arrows) – mostly moving up, e.g. from the dishcloth onto the plate just above it.",
+          tech="Object labels recomputed with raw vs. corrected positions (same padding). Most frequent changes:",
+          img=B.img(lim), stats=[(k, str(v)) for k, v in pairs.items()])
 
     print("  stage 6-7 ...")
-    # ---- 6 phases
-    S = B.stage("phases", "6 Phases", "Only fixations while the picture was on screen count.")
-    B.sub(S, "Is the picture on screen?", "Inside the detected frame, the fraction of dark pixels ('ink') is ~0 for "
-          "an empty frame and clearly higher with the drawing. Smoothed over 0.3 s and thresholded.",
+    # ================================================================ 6 phases
+    S = B.stage("phases", "6 When was the picture on screen?", "Only looking while the picture was shown counts.",
+                faq=[("Why not use the presenter's log for timing?",
+                      "The log is on another computer with its own clock. Reading it from the video needs no clock "
+                      "syncing and still works if the log is lost."),
+                     ("What about a fixation that spans a change?", "It's labelled by its middle moment.")])
+    B.sub(S, "Detect the drawing", "When the picture is on, the frame is full of drawn lines; when it's off, the "
+          "frame is empty. That's easy to measure.",
+          tech="'Ink' = fraction of pixels inside the frame darker than 0.6 × the median brightness. Smoothed with a "
+               "0.3 s rolling median; picture on where ink > 0.02.",
           img=B.img(ink_chart(d)),
-          code=code("Ink → picture on/off", "neon_pipeline.py · label_phases()",
-                    ("neon_pipeline.py", "sm = pd.Series(ink)", "pic_on = sm")))
-    B.sub(S, "Every fixation labelled", "Fixations during a dot get the dot's kind; the rest picture or blank.",
+          code=code("Ink → on/off", "neon_pipeline.py · label_phases()", ("neon_pipeline.py", "sm = pd.Series(ink)", "pic_on = sm")))
+    B.sub(S, "Every fixation labelled", "Each fixation is marked as dots, picture, or blank. Only picture "
+          "fixations go into the analysis.",
+          tech="Fixation midpoint inside a dot presentation → calibration / validation; otherwise picture or blank "
+               "from the ink signal.",
           img=B.img(st.s6(-1)[0]), stats=[(k.capitalize(), str(v)) for k, v in d.fm.phase.value_counts().items()])
 
-    # ---- 7 objects
-    S = B.stage("aoi", "7 Objects", "From a position on the picture to an object and content units.")
-    B.sub(S, "15 outlines that overlap", "The objects are drawn by hand. Many overlap: the plate lies on the woman, "
-          "the jar inside the cupboard.", img=B.img(overlap_image(d)))
-    B.sub(S, "Smallest wins", "Where outlines overlap, the smaller object wins – a fixation on the plate in her "
-          "hands is 'Plate', not 'Woman'.", img=B.img(winner_map(d)),
+    # ================================================================ 7 objects
+    S = B.stage("aoi", "7 Which object was looked at?", f"Each {G('fixation')} is matched to an object in the "
+                f"picture ({G('AOI', 'AOIs')}) and to the picture's content units ({G('CIU', 'CIUs')}).",
+                faq=[("Why does the smallest object win?",
+                      "Small things sit on top of big ones (a plate in someone's hands). Looking at the plate is a more "
+                      "specific choice than looking at the person holding it."),
+                     ("Why add a margin (padding)?",
+                      f"The tracker is ~{acc_deg}° off on average. Without a margin, a look that just misses a small "
+                      "object due to tracking error would be lost. 1–1.5° margins are common practice."),
+                     ("What's the difference between objects and CIUs?",
+                      "Objects are the 15 drawn outlines. CIUs are the 23 content units from language research: the 15 "
+                      "objects plus 8 actions like 'Boy taking the cookie', each made of several objects."),
+                     ("Why can one fixation count for several CIUs?",
+                      "Looking at the boy is relevant to 'Boy', 'Boy taking the cookie', 'Boy falling' and more – gaze "
+                      "alone can't say which one the person was thinking of. Speech (stage 8) helps decide.")])
+    B.sub(S, "Objects overlap", "The 15 objects were outlined by hand. Many overlap – the plate lies on the woman, "
+          "the jar inside the cupboard.",
+          tech="Binary masks (850 × 612) per object; red marks pixels covered by two or more masks.",
+          img=B.img(overlap_image(d)))
+    B.sub(S, "The smaller object wins", "Where outlines overlap, a look counts for the smaller object.",
+          tech="Masks are tested from smallest to largest area; the first hit wins.",
+          img=B.img(winner_map(d)),
           code=code("Smallest first", "neon_pipeline.py · assign_aois()",
                     ("neon_pipeline.py", "names = sorted(masks15", "names = sorted(masks15"),
                     ("neon_pipeline.py", "hit = next(", "hit = next(")))
     pimg, pz = padding_map(d)
-    B.sub(S, "Padding = accuracy", f"A fixation just outside every outline still counts for the nearest object if it "
-          f"is within the gaze accuracy ({fmt(sm.get('aoi_padding_deg'))}° = {d.pad_px:.0f} px). Beyond that: background.",
+    B.sub(S, "Near-misses count", "A look just outside every outline still counts for the nearest object, if it's "
+          "within the tracker's accuracy (orange). Further away it counts as background.",
+          tech=f"{G('padding', 'Padding')} = accuracy after correction ({fmt(sm.get('aoi_padding_deg'))}° = {d.pad_px:.0f} px), "
+               "capped at 2°. Distance from each pixel to each object via a distance transform.",
           img=B.img(pimg), stats=[("Padding zone", f"{pz * 100:.0f}% of the picture")],
           code=code("Nearest object within the padding", "neon_pipeline.py · assign_aois()",
                     ("neon_pipeline.py", "near = min(names", "labels.append(near if d")))
     civ = ciu_variant_images(d)
     if civ:
-        B.sub(S, "Content units (CIUs)", "The 23 CIUs include 8 actions, each the union of its objects. A fixation "
-              "gets every CIU it falls in, plus every CIU containing its object (so padded fixations get them too). "
-              "Pick one.", variants=[(n, B.img(im)) for n, im in civ],
-              code=code("CIUs follow the object", "neon_pipeline.py · assign_aois()",
-                        ("neon_pipeline.py", "got = {n for n", "got = {n for n")))
+        B.sub(S, "Content units (CIUs)", "Besides objects, each look is linked to the picture's content units. Some "
+              "are actions made of several objects. Pick one.",
+              tech="23 CIUs = 15 objects + 8 composites (unions of object masks). A fixation gets every CIU it lies in, "
+                   "plus every CIU containing its assigned object, so padded fixations get them too.",
+              variants=[(n, B.img(im)) for n, im in civ],
+              code=code("CIUs follow the object", "neon_pipeline.py · assign_aois()", ("neon_pipeline.py", "got = {n for n", "got = {n for n")))
     cnt = fa.aoi.value_counts()
     cnt = cnt[[c in d.masks for c in cnt.index]]
     bars = "".join(f"<span>{esc(n)}</span><i style='width:{100 * v / cnt.max():.0f}%;background:rgb{colour(n)[::-1]}'></i><em>{v}</em>"
                    for n, v in cnt.items())
-    B.sub(S, "The result", "Every picture fixation with its object.",
+    B.sub(S, "Result", f"Every look on the picture, coloured by object. Most looked at: <b>{esc(cnt.index[0]) if len(cnt) else '–'}</b>.",
+          tech="One row per fixation in fixations_aoi.csv: corrected and raw position, duration, object, distance to "
+               "it, all CIUs, and which CIUs came only through the padding.",
           variants=[("On the picture", B.img(aoi_overview(d))), ("Counts", None)], html_=f'<div class="bars">{bars}</div>')
 
     print("  stage 8-9 ...")
-    # ---- 8 speech
-    S = B.stage("speech", "8 Speech", "Which object words were said, and was the object looked at first?")
+    # ================================================================ 8 speech
+    S = B.stage("speech", "8 What was said", "Which objects were named, and had the person just looked at them?",
+                faq=[("How accurate is the transcription?",
+                      "Whisper's words are usually right, and its word timings are good to about 0.1–0.3 s. The "
+                      "transcript is saved and can be corrected by hand before re-running."),
+                     ("Why look at the second before a word?",
+                      "People typically look at something about half a second to a second before naming it. The "
+                      f"{G('eye-voice span')} measures this per word."),
+                     ("What about the experimenter's voice?",
+                      "Words before or after the picture (instructions, 'thank you') are ignored automatically. "
+                      "Anything else said by the experimenter has to be removed by hand."),
+                     ("Why isn't 'cookie' in 'cookie jar' counted?",
+                      "It describes the jar, not a cookie. Such two-word names count only for the second word.")])
     if mn is not None and d.words is not None:
         tr, imgs = transcript_html(d, st)
         legend = ('<div class="legend"><span class="y">named, looked at just before</span><span class="n">named, not '
-                  'looked at</span><span class="c">modifier (cookie <u>jar</u>)</span><span class="o">before / after the picture</span></div>')
-        B.sub(S, "Transcript on the gaze clock", "Whisper transcribes the audio with a time for every word; audio and "
-              "video share the glasses' clock, so each word gets a gaze time. Object words are picked out. "
-              "<b>Click a highlighted word.</b>",
+                  'looked at</span><span class="c">not counted (cookie <u>jar</u>)</span><span class="o">before / after the picture</span></div>')
+        B.sub(S, "Words lined up with the looking", "The recording's audio is typed out word by word, with times. "
+              "Object words are highlighted. <b>Click one</b> to see where the person looked in the second before.",
+              tech="Whisper (large-v3-turbo) word timestamps; audio and video share the glasses' clock, so word time + "
+                   "first-frame time = gaze time. Keywords per object (e.g. Boy: boy, son, brother…); compounds like "
+                   "'cookie jar' count only the head noun; only words while the picture is on screen.",
               html_=f'<div class="speech"><div>{legend}<div class="transcript">{tr}</div></div><div class="mimg">{imgs}</div></div>',
               code=code("Which words count", "align_speech.py · align()",
                         ("align_speech.py", "nxt = toks", "named = \"\""),
                         ("align_speech.py", "# instructions / chat", "named = \"\"")))
-        B.sub(S, "Eye-voice span", "How long before naming an object the person last started looking at it "
-              "(only if within 5 s).", img=B.img(evs_hist(d)),
-              stats=[("Median", f"{fmt(getf('eye_voice_span_median_ms'), '{:.0f}')} ms"),
+        B.sub(S, "Looking before speaking", f"How long before naming an object the person last looked at it – the "
+              f"{G('eye-voice span')}.",
+              tech="From the start of the last fixation on the named object to the word's onset; only if within 5 s "
+                   "(otherwise not a planning look). 'Looked just before' = any fixation on it in the 1 s before.",
+              img=B.img(evs_hist(d)),
+              stats=[("Typical (median)", f"{fmt(getf('eye_voice_span_median_ms'), '{:.0f}')} ms"),
                      ("Looked in the second before", f"{fmt(getf('speech_looked_before_pct'), '{:.0f}')}%")],
               code=code("Bounded span", "align_speech.py · align()",
                         ("align_speech.py", "since = ", "since = "),
                         ("align_speech.py", "\"eye_voice_span_ms\": round", "\"eye_voice_span_ms\": round")))
 
-    # ---- 9 graphs
-    S = B.stage("graphs", "9 Graphs", "Ng et al. (2021)'s spatio-semantic graph – built twice: from looking and from speaking.")
+    # ================================================================ 9 graphs
+    S = B.stage("graphs", "9 Looking order vs talking order", "The same objects, in the order they were looked at "
+                "and the order they were named, drawn as paths on the picture.",
+                faq=[("What is a spatio-semantic graph?",
+                      "A method from Ng et al. (2021): picture contents become points on the picture, joined in the "
+                      "order they were mentioned. The path's length and shape tell how organised the description was."),
+                     ("Why compare gaze and speech?",
+                      "That's what's new here: whether people describe the picture in the order they look at it, and "
+                      "how far ahead the eyes are."),
+                     ("Can the numbers be compared with Ng et al.?",
+                      "Not directly yet: the object positions and the way words are matched differ from their study, "
+                      "so absolute values differ. Comparisons within this study are fine.")])
     gseq = [a for a in fa.aoi if a in d.masks]
     vseq = [a for k, a in enumerate(gseq) if k == 0 or a != gseq[k - 1]]
     sseq = [a for a in (mn.sort_values("onset_ns").named_aoi if mn is not None else []) if a in d.masks]
-    B.sub(S, "Two sequences", "The same objects, in two orders: the order they were <b>looked at</b> (fixations on "
-          "objects, then merged into visits) and the order they were <b>named</b>.",
-          html_=(f'<div class="seqs"><h4>Looked at – fixations ({len(gseq)})</h4><div>{chips(gseq, 45)}</div>'
+    B.sub(S, "Two sequences", "Top: objects in the order they were looked at. Bottom: in the order they were named.",
+          tech="Gaze: fixations on objects (background skipped); 'visits' merge consecutive fixations on the same object. "
+               "Speech: object words in order.",
+          html_=(f'<div class="seqs"><h4>Looked at – every fixation ({len(gseq)})</h4><div>{chips(gseq, 45)}</div>'
                  f'<h4>Looked at – visits ({len(vseq)})</h4><div>{chips(vseq, 45)}</div>'
                  f'<h4>Named ({len(sseq)})</h4><div>{chips(sseq, 60)}</div></div>'))
     gp = d.res / "graphs.png"
     if gp.exists():
-        B.sub(S, "Draw them as graphs", "Objects are nodes at fixed places; consecutive items are joined. Bigger = "
-              "more often, thicker = that pair followed each other more often, green ring = first, red = last.",
+        B.sub(S, "Drawn as paths", "Each object is a point; lines join what came next. Bigger dot = more often; "
+              "thicker line = that pair followed each other more often. Green ring = first, red = last.",
+              tech="Nodes at the centroid of each object mask; undirected edge weights = number of transitions.",
               img=B.img(cv2.imread(str(gp)), 1600, 78))
-    rows = [("nodes", "items in the sequence"), ("unique_nodes", "different objects"),
-            ("total_path_px", "summed distance travelled"), ("path_per_unique_node", "path ÷ unique objects"),
-            ("cycles", "returns to an object already visited"), ("self_cycles", "same object twice in a row"),
-            ("quadrant_cross_ratio", "jumps between picture quarters ÷ within")]
+    rows = [("nodes", "how many items"), ("unique_nodes", "how many different objects"),
+            ("total_path_px", "total distance travelled on the picture"), ("path_per_unique_node", "distance per object"),
+            ("cycles", "returns to an object already seen"), ("self_cycles", "same object twice in a row"),
+            ("quadrant_cross_ratio", "jumps between picture quarters vs. within")]
     tbl = "".join(f"<tr><td>{esc(k)}</td><td>{esc(v)}</td><td>{fmt(getf('gaze_' + k), '{:,.4g}')}</td>"
                   f"<td>{fmt(getf('speech_' + k), '{:,.4g}')}</td></tr>" for k, v in rows)
-    B.sub(S, "The numbers", "Ng et al.'s features, for both sequences – one row per participant in features.csv.",
-          html_=f'<table class="files feat"><tr><th>feature</th><th>meaning</th><th>gaze</th><th>speech</th></tr>{tbl}</table>',
-          code=code("Graph features", "features.py · graph_features()",
-                    ("features.py", "steps = np.hypot", 'out["quadrant_cross_ratio"]')))
+    B.sub(S, "The numbers", "Each path is summarised in a few numbers – one row per participant for the statistics.",
+          tech="Ng et al. (2021) features, plus x/y mean and spread (in features.csv, also normalised by picture width).",
+          html_=f'<table class="files feat"><tr><th>measure</th><th>meaning</th><th>looking</th><th>talking</th></tr>{tbl}</table>',
+          code=code("Graph features", "features.py · graph_features()", ("features.py", "steps = np.hypot", 'out["quadrant_cross_ratio"]')))
     hp = d.res / "heatmap.png"
     if hp.exists():
-        B.sub(S, "Where the time went", "Fixation density weighted by duration, smoothed by 1°.",
+        B.sub(S, "Where the time went", "Warmer colours = more time spent looking there.",
+              tech="Fixation positions weighted by duration, Gaussian smoothing with σ = 1°.",
               img=B.img(cv2.imread(str(hp)), 1400, 78))
 
-    # ---- explore + result
-    S = B.stage("explore", "Explore", "Click around the data yourself.")
-    B.sub(S, "Replay and click", "<b>Play</b> or drag to replay the viewing with the words being said. <b>Click a "
-          "dot</b> for its details; <b>click anywhere</b> to see which object and CIUs that spot belongs to.",
+    # ================================================================ explore + result
+    S = B.stage("explore", "Explore", "Try it yourself.")
+    B.sub(S, "Replay and click", "<b>Play</b> replays the whole viewing with the words being said. <b>Click a dot</b> "
+          "for what happened there; <b>click anywhere</b> to see which object that spot belongs to.",
+          tech="Same rules as the analysis: smallest object wins; CIUs looked up per pixel.",
           html_=explore(d))
-    S = B.stage("result", "Result", "What comes out.")
-    files = [("fixations_aoi.csv", "Every fixation: position (corrected + raw), duration, object, CIUs"),
-             ("features.csv", "One row per participant: graph features, accuracy, eye-voice span"),
-             ("mentions.csv", "Every object word: looked at before? eye-voice span"),
+    S = B.stage("result", "Result", "What you get for each participant.",
+                faq=[("Where are the files?", f"In results/{esc(pid)}/ on this Mac."),
+                     ("Can I check how a result was made?", "Each summary records the exact code version (git commit).")])
+    files = [("fixations_aoi.csv", "Every look: where, how long, which object and CIUs"),
+             ("features.csv", "One row of numbers per participant for the statistics"),
+             ("mentions.csv", "Every object named: looked at before? how long before?"),
              ("summary.json", "Quality: picture found, accuracy, slippage, code version"),
-             ("graphs.png · heatmap.png", "The figures"), ("words.csv", "The transcript (edit to fix mistakes)")]
-    B.sub(S, "Files per participant", f"All in results/{esc(pid)}/ – produced by one double-click.",
+             ("graphs.png · heatmap.png", "The figures"), ("words.csv", "The transcript (can be corrected by hand)")]
+    B.sub(S, "Files", "All produced by one double-click.",
           html_='<table class="files">' + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in files) + "</table>")
 
-    B.write(out, f"Cookie Theft eye tracking · pipeline, step by step · {pid}")
+    B.write(out, f"Cookie Theft eye tracking · how the pipeline works · {pid}")
     return out
 
 
@@ -1421,6 +1605,12 @@ background:var(--line);color:var(--muted)}.subs li.on{background:var(--card);bor
 .stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .stat b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.stat span{color:var(--muted);font-size:12px}
 details{margin-top:8px}summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13px}
+.plain{font-size:15.5px}.techbody{font-size:13px;color:var(--muted);background:var(--bg);border-radius:8px;padding:8px 10px;margin-top:6px}
+.techbody .note{background:transparent;padding:6px 0 0;margin:6px 0 0;border-top:1px solid var(--line);border-radius:0;color:var(--ink)}
+.faq{margin:14px 2px 0;border-top:1px solid var(--line);padding-top:10px}.faq summary{font-size:14px}
+.qa{margin:10px 0 0}.qa b{display:block;font-size:13.5px}.qa p{margin:3px 0 0;font-size:13px;color:var(--muted)}
+abbr[title]{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+.gloss td:first-child{font:600 13px inherit;white-space:nowrap}
 .codecap{margin:8px 0 6px}.codecap b{display:block;font-size:13px}.codecap span{color:var(--muted);font:11px ui-monospace,Menlo,monospace}
 .codeblock{margin:0;background:#101217;color:#e8e6e3;border-radius:10px;padding:12px 14px;overflow:auto;
 font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;max-height:340px}
@@ -1469,11 +1659,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 <button class="nav primary" id="next">Next →</button></footer>
 <script id="data" type="application/json">%%DATA%%</script>
 <script>
-(()=>{const D=JSON.parse(document.getElementById('data').textContent),I=D.imgs,S=D.stages;
+window._open={};(()=>{const D=JSON.parse(document.getElementById('data').textContent),I=D.imgs,S=D.stages;
 const flat=[];S.forEach((s,i)=>s.subs.forEach((_,j)=>flat.push([i,j])));
 let si=0,sj=0,fr=Math.floor((S[1].frames?S[1].frames.labels.length:1)/2),vsel={},seen=new Set();
 const $=id=>document.getElementById(id),tabs=$('tabs'),viz=$('viz'),ctrl=$('ctrl'),side=$('side');
-S.forEach((s,i)=>{const b=document.createElement('button');b.className='tab';b.textContent=s.title;b.onclick=()=>go(i,0);tabs.appendChild(b)});
+S.forEach((s,i)=>{const b=document.createElement('button');b.className='tab';b.textContent=s.tab||s.title;b.title=s.title;b.onclick=()=>go(i,0);tabs.appendChild(b)});
 function render(){const s=S[si],u=s.subs[sj];seen.add(si+'.'+sj);
  [...tabs.children].forEach((b,i)=>{b.classList.toggle('on',i===si);b.classList.toggle('done',S[i].subs.every((_,j)=>seen.has(i+'.'+j)))});
  tabs.children[si].scrollIntoView({block:'nearest',inline:'nearest'});
@@ -1497,12 +1687,15 @@ function render(){const s=S[si],u=s.subs[sj];seen.add(si+'.'+sj);
  // side
  const stats=u.stats.length?'<div class="stats">'+u.stats.map(([l,v])=>'<div class="stat"><b>'+v+'</b><span>'+l+'</span></div>').join('')+'</div>':'';
  const note=u.npf?'<div class="note">'+u.npf[Math.min(fr,u.npf.length-1)]+'</div>':'';
- const code=u.code?'<details'+(window._codeOpen?' open':'')+'><summary>Show the code</summary>'+u.code+'</details>':'';
+ const tech=u.tech?'<details class="tech" data-k="tech"'+(window._open.tech?' open':'')+'><summary>How it works exactly</summary><div class="techbody">'+u.tech+(u.npf?note:'')+'</div></details>':'';
+ const code=u.code?'<details data-k="code"'+(window._open.code?' open':'')+'><summary>Show the code</summary>'+u.code+'</details>':'';
+ const faq=s.faq&&s.faq.length?'<details class="faq" data-k="faq"'+(window._open.faq?' open':'')+'><summary>Common questions ('+s.faq.length+')</summary>'+
+  s.faq.map(([q,a])=>'<div class="qa"><b>'+q+'</b><p>'+a+'</p></div>').join('')+'</details>':'';
  side.innerHTML='<div class="kicker">Stage '+(si+1)+' of '+S.length+'</div><h2>'+s.title+'</h2><p class="intro">'+s.intro+'</p><ol class="subs">'+
   s.subs.map((x,j)=>'<li class="'+(j===sj?'on':'')+(seen.has(si+'.'+j)&&j!==sj?' seen':'')+'"><button data-j="'+j+'"><span class="n">'+(j+1)+'</span><span class="t">'+x.title+'</span></button>'+
-  (j===sj?'<div class="body"><p>'+x.text+'</p>'+note+stats+code+'</div>':'')+'</li>').join('')+'</ol>';
+  (j===sj?'<div class="body"><p class="plain">'+x.text+'</p>'+stats+tech+code+'</div>':'')+'</li>').join('')+'</ol>'+faq;
  side.querySelectorAll('.subs button').forEach(b=>b.onclick=()=>go(si,+b.dataset.j));
- const dt=side.querySelector('details');if(dt)dt.ontoggle=()=>{window._codeOpen=dt.open};
+ side.querySelectorAll('details[data-k]').forEach(dt=>dt.ontoggle=()=>{window._open[dt.dataset.k]=dt.open});
  const k=flat.findIndex(([a,b])=>a===si&&b===sj);$('pos').textContent=s.title+' · step '+(sj+1)+' of '+s.subs.length;
  $('pbar').style.width=((k+1)/flat.length*100)+'%';$('back').disabled=k===0;$('next').disabled=k===flat.length-1;
  try{history.replaceState(null,'','#'+(si+1)+'.'+(sj+1))}catch(e){}}
