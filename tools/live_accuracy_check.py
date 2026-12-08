@@ -95,14 +95,19 @@ def corrected_rows(rows, M):
 
 
 # --------------------------------------------------------------------------- red-dot detection
-def find_red_dot(bgr, min_area=12, max_area_frac=0.01):
-    """Centre (x, y) of the largest roughly-round saturated red blob, or None."""
+def red_dot_candidates(bgr, min_area=12, max_area_frac=0.01, min_surround=150):
+    """Centres (x, y) of roughly-round saturated red blobs on a light background, largest first.
+    The background test rejects red things that are not on the screen (a red mouse logo, the phone's
+    record button), which are often bigger than the dot."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-    m = cv2.inRange(hsv, (0, 120, 90), (10, 255, 255)) | cv2.inRange(hsv, (170, 120, 90), (180, 255, 255))
+    # hue 150-180 too: on some screens / white balance the dot comes out crimson (hue ~160)
+    m = cv2.inRange(hsv, (0, 100, 90), (10, 255, 255)) | cv2.inRange(hsv, (150, 100, 90), (180, 255, 255))
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    best, best_area = None, 0
     max_area = max_area_frac * bgr.shape[0] * bgr.shape[1]
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    H, W = gray.shape
+    out = []
     for c in cnts:
         a = cv2.contourArea(c)
         if a < min_area or a > max_area:
@@ -110,10 +115,23 @@ def find_red_dot(bgr, min_area=12, max_area_frac=0.01):
         (cx, cy), r = cv2.minEnclosingCircle(c)
         if a / (np.pi * r * r + 1e-9) < 0.4:  # not round enough (e.g. a red edge)
             continue
-        if a > best_area:
-            M = cv2.moments(c)
-            best, best_area = (M["m10"] / M["m00"], M["m01"] / M["m00"]), a
-    return best
+        # ring around the blob (1.6 to 3 radii) must be light: the dot is shown on white
+        R = int(np.ceil(3 * r)) + 2
+        x0, x1, y0, y1 = max(0, int(cx) - R), min(W, int(cx) + R + 1), max(0, int(cy) - R), min(H, int(cy) + R + 1)
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        d = np.hypot(xx - cx, yy - cy)
+        ring = gray[y0:y1, x0:x1][(d > 1.6 * r + 1) & (d < 3 * r + 2)]
+        if ring.size == 0 or np.median(ring) < min_surround:
+            continue
+        M = cv2.moments(c)
+        out.append((a, (M["m10"] / M["m00"], M["m01"] / M["m00"])))
+    return [p for a, p in sorted(out, key=lambda t: -t[0])]
+
+
+def find_red_dot(bgr, min_area=12, max_area_frac=0.01):
+    """Centre (x, y) of the largest round red blob on a light background, or None."""
+    c = red_dot_candidates(bgr, min_area, max_area_frac)
+    return c[0] if c else None
 
 
 # --------------------------------------------------------------------------- dot sequencing

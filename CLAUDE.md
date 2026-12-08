@@ -71,6 +71,9 @@ Dot positions (normalised on the picture) must match in the presenter, `live_acc
   and motion blur (no candidate quad at all), so YOLO (`--detector cascade/pooled`) can't help there.
 - Point undistortion uses 100 iterations (`UNDIST_CRIT`); OpenCV's default 5 is off by up to ~1–2 px towards the
   image edges. On P01 that mattered for the picture's corners (≤1.6 px), not the gaze (≤0.001 px, gaze stays central).
+- Red-dot detection accepts hue 0–10 and 150–180 (on the lab screen the dot is crimson, hue ~160) and requires a
+  light ring around the blob; offline, the candidate must also map onto a dot position on the picture. The
+  red mouse logo and the phone's record button otherwise won (PILOT3, recording 2026-12-07 16:56: 0 → 25 dots found).
 - No presenter log → border ratio is measured from the video (`estimate_border_ratio`, ~3% low on synthetic data).
 - Pupil Cloud API: header `api-key`, token in `~/.pupil_cloud_token`; recordings at
   `/v2/workspaces/<ws>/recordings/`, CSV+video export at `/v2/workspaces/<ws>/recordings:raw-data-export?ids=<id>`.
