@@ -164,34 +164,23 @@ They run in this order. `Process participant.command` runs 3, 4 and 5 for you.
 Double-click **`Demo pipeline.command`** and choose a processed participant (e.g. `data/P01`).
 A walkthrough opens in your browser, built from that person's real data.
 
-**How it's organised:** tabs at the top for the stages (Overview, 1 Find the picture … 9 Graphs, Explore,
-Result). Each stage is split into the small steps the code really does, listed on the right; the current
-one is expanded with its explanation, this recording's numbers and a **Show the code** link.
+**How it's organised:** 7 chapters plus an overview (17 steps in total). Each step has a large visual on the
+left, with buttons above it to switch between views (e.g. *Raw / Undistorted / Edges*), and the explanation
+with this recording's numbers on the right. **How it works** shows the technical detail, **Code** the actual lines,
+and each chapter ends with a few **Questions**.
 
-| Stage | Sub-steps you can step through |
+| Chapter | Steps |
 |---|---|
-| 1 Find the picture | raw frame → straightened → dark pixels → four-cornered shapes → right shape? → contrast score and winner → whole recording |
-| 2 Undistort | how the lens bends a straight grid → raw vs straightened → why exact point undistortion matters (error map) |
-| 3 Video → picture | corners in the video → where they belong on the picture → the homography (matrix shown) |
-| 4 Accuracy | finding the red dot (pick a dot) → error at every dot → why degrees, and the systematic pattern |
-| 5 Correction | the fitted shift/scale/rotation → leave-one-out test (pick the dot to hold out) → keep only if it helps → which fixations changed object |
-| 6 Phases | picture detection from the drawing → every fixation labelled |
-| 7 Objects | overlapping outlines → smallest wins → padding zone → the CIUs (pick one) → result |
-| 8 Speech | transcript on the gaze clock (click a word) → eye-voice span |
-| 9 Graphs | the two sequences → the graphs → the numbers → heatmap |
-| Explore | replay the viewing; click dots or any spot on the picture |
+| 1 Find the picture | undo the lens distortion → detect the border → across the recording |
+| 2 Onto the picture | one homography per frame → when the picture was on |
+| 3 Accuracy | error at the dots → fit and test the correction (pick a held-out dot) → effect on object labels |
+| 4 Objects | assignment rules → content units (pick a CIU) → result |
+| 5 Speech | words and gaze (click a word) → eye–voice span |
+| 6 Graphs | two paths → features and heatmap |
+| 7 Explore | replay the viewing; click dots or any spot on the picture |
 
-**Three levels of explanation**, so it works for any audience: every step starts with one or two plain
-sentences (underlined words explain themselves when you point at them). **How it works exactly** opens the
-technical version (methods, thresholds), **Show the code** the actual lines. Each stage also has
-**Common questions** with short answers (e.g. "Isn't fitting the correction on the dots cheating?"), and the
-Overview has a glossary.
-
-**Interactive parts:** pick one of 8 frames from the strip (stages 0, 1, 3: every sub-step updates for that
-frame); pick a dot, a held-out dot or a CIU from the buttons; click words in the transcript; the Explore stage.
-
-**Keys:** → / ← next / previous step (continues into the next stage) · ↓ / ↑ next / previous stage ·
-`.` `,` next / previous frame.
+**Keys:** → / ← next / previous step · ↓ / ↑ next / previous chapter · `.` `,` next / previous frame.
+Click the frame strip under the image to change the frame.
 
 The walkthrough is one file, `results/<PID>/demo.html`, that works offline on any computer. It contains
 participant data and the copyrighted picture: **keep it private, don't upload it.**

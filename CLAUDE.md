@@ -26,8 +26,8 @@ picture and assigned to content-information-unit (CIU) areas of interest.
   the speech order (15 object AOIs at template centroids), Barral et al. (2020)-style AOI features,
   transition matrix, duration-weighted heatmap (1° sigma). One row per participant in `features.csv`;
   figures `graphs.png`, `heatmap.png`.
-- `tools/pipeline_demo.py` – builds `results/<PID>/demo.html`, a self-contained step-by-step walkthrough (stages →
-  sub-steps, frame picker, code per step, Explore) of steps 0–9 on a processed participant (`Demo pipeline.command`). Contains participant data + the picture:
+- `tools/pipeline_demo.py` – builds `results/<PID>/demo.html`, a self-contained walkthrough (overview + 7 chapters, 17 steps;
+  each step = views switched above the image, frame strip, How it works / Code, chapter questions, Explore) of the pipeline on a processed participant (`Demo pipeline.command`). Contains participant data + the picture:
   never publish it. Uses PyAV for exact frame access: OpenCV's seek lands up to ±8 frames off on Neon videos.
 - `tools/group_compare.py` – local web app on 127.0.0.1 (`Compare groups.command`): lists Pupil Cloud recordings
   (token stays server-side), downloads + processes them as data/<PID> (cloud_id.txt links folder ↔ recording), groups in
